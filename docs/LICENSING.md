@@ -49,7 +49,7 @@ This is a conservative engineering choice, not a legal opinion. The `ed` script 
 number, where upstream code is kept or replaced, and the fork's comments describe upstream behavior. If
 Arduino later publishes a license for the repository, the fork could be redistributed as ordinary source
 under that license's terms. The history before the release commit contained a full copy of the modified
-sketch; the public history was rewritten to remove it (docs/PUBLICATION_AUDIT.md).
+sketch; the public history was rewritten to remove it.
 
 ## Firmware binaries
 No binary is distributed. See the "Binaries" section of THIRD_PARTY_NOTICES.md.

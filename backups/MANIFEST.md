@@ -1,4 +1,4 @@
-# ESP32-S3 backups (binaries are NOT in Git; this file is)
+# ESP32-S3 backups (binaries are not in Git; this file is)
 
 | File | Size | sha256 | Taken |
 |---|---:|---|---|

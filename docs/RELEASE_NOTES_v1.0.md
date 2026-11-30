@@ -20,4 +20,4 @@ physical RESET and SWD control of the RA4M1. One board. No real actuator was dri
 Source and documentation only. No firmware binaries are attached. The ESP32-S3 fork is rebuilt from
 Arduino's upstream bridge 0.5.2 plus an ed script (esp/README.md, docs/LICENSING.md).
 
-Start with README.md, then docs/PHASE2_RESULTS.md and docs/ENGINEERING_LOG.md.
+Start with README.md, then docs/PHASE2_RESULTS.md.

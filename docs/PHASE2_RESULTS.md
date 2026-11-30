@@ -25,7 +25,7 @@ Images of the final campaign and soak:
 B0 reproduces Phase 1 (24.6 / 44.9 / 49.0 us). **The only measurable Phase 2 cost is a fixed +3.3 us at
 p99** (44.54 -> 47.88) that appears as soon as the link task exists and does not change with what it does:
 idle (B1), degraded (N2), parse-and-discard flood (N3), or a budget-sized busy job (N4) all give 47.88.
-Most likely explanation (ASSUMPTION, not isolated): the extra 5 ms release handled in the kernel timer ISR
+Most likely explanation (assumption, not isolated): the extra 5 ms release handled in the kernel timer ISR
 (the highest-priority interrupt) occasionally coincides with the control release. **G1 PASS** (+3.3 us p99
 <= 5, +2.7 to +3.2 us max <= 10, link CPU 0.83% <= 3%).
 

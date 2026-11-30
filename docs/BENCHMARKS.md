@@ -29,7 +29,7 @@ its first action after being released, the one definition all four systems can i
 
 Results files: `cmp_kestrel_v2.json`, `cmp_freertos.json`, `cmp_zephyr.json`, `cmp_superloop.json`.
 
-Reading the table honestly:
+Reading the table:
 - **FreeRTOS has the lowest and tightest release-to-start latency** (p50 15.9 us, max 22.3 us). Its tick
   handler does very little per tick; Kestrel's kernel timer ISR does per-job deadline and latency bookkeeping,
   64-bit tickless timekeeping and the supervisor check (p50 416 cycles, 8.7 us), and its switch retargets the

@@ -39,12 +39,10 @@ task watchdog, RESET-glitch fix). Third-party code in the runtime: the CMSIS reg
 FreeRTOS is faster on this path. Kestrel was built for ownership, analyzability and defined fault and overload
 behavior, not to win the latency benchmark.
 
-**Limits, up front:** one board tested; not certified (RTOS, MISRA, SIL) and not formally verified; Phase 2 is
-fault isolation, not a security boundary (the ESP32-S3 still controls the RA4M1's reset and SWD lines); no motor
-was driven; the cause of the +3.3 us Phase 2 cost is not isolated. Full list below and in
-[docs/LIMITATIONS.md](docs/LIMITATIONS.md).
+**Limits, up front:** one board tested; not certified (RTOS, MISRA, SIL) and not formally verified; Phase 2 is fault isolation, not a security boundary; no motor was driven; the cause of the +3.3 us Phase 2 cost is not isolated.
 
-**What went wrong on the way** (kept, with root causes and fixes): [docs/ENGINEERING_LOG.md](docs/ENGINEERING_LOG.md).
+Scope, evidence and limitations: [Validation](#validation), [Limitations](#limitations) and [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
+
 **Live demo** on the board in about two minutes: [docs/DEMO.md](docs/DEMO.md).
 
 ## Architecture
@@ -62,9 +60,8 @@ privileged service, and health and logger run unprivileged. Details: [ARCHITECTU
 
 Phase 2 adds the board's ESP32-S3 as an **untrusted** networking domain (Wi-Fi, telemetry, USB/debug
 bridge). The RA4M1 talks to it only through a DMA ring and a budgeted priority-4 task that validates every
-frame. **Trust-boundary limitation:** the ESP32-S3 still physically owns the RA4M1's RESET line, its boot-mode
-pin and its SWD debug port (board design). Phase 2 therefore demonstrates **fault isolation**, not a
-hardened security boundary. Details: [PHASE2_ARCHITECTURE](docs/PHASE2_ARCHITECTURE.md) (full diagram),
+frame. The ESP32-S3 also owns the RA4M1's RESET line, its boot-mode pin and its SWD debug port (board design),
+so Phase 2 demonstrates **fault isolation** on the UART link. Details: [PHASE2_ARCHITECTURE](docs/PHASE2_ARCHITECTURE.md) (full diagram),
 [PROTOCOL](docs/PHASE2_PROTOCOL.md), [INTERCONNECT](docs/PHASE2_INTERCONNECT.md),
 [FAULT_MODEL](docs/PHASE2_FAULT_MODEL.md), [RECOVERY](docs/PHASE2_RECOVERY.md).
 
@@ -129,8 +126,8 @@ drop-over-block telemetry, binary tracing and the Phase 2 communications budget.
 
 ## What went wrong
 
-The failures found on hardware are kept in the record, each written as failure, root cause, fix and
-regression test ([docs/ENGINEERING_LOG.md](docs/ENGINEERING_LOG.md)). Examples:
+The failures found on hardware, each written as failure, root cause, fix and
+regression test. Examples:
 - Host commands were lost in fault runs 2 and 3: UART overruns while the timer ISR ran. Fixed with DMA reception.
 - A contained fault caused a control deadline miss: the handler wrote the crash record in place. The write
   was moved out of the handler.
@@ -140,17 +137,15 @@ regression test ([docs/ENGINEERING_LOG.md](docs/ENGINEERING_LOG.md)). Examples:
 - The link **desynchronized permanently** after 15 s of ESP silence.
 - One run was lost to a power loss, and two soak attempts ended early.
 
-## What Kestrel does not claim
+## Validation
 
-- Not a production-certified RTOS. Not MISRA-certified (MISRA-inspired rules, no compliance claim). Not
-  SIL-certified. Not formally verified.
-- Not a security boundary. The ESP32-S3 keeps physical RESET, boot-mode and SWD control over the RA4M1.
-  Phase 2 isolates faults on the UART link only.
-- Tested on one physical UNO R4 WiFi.
-- FreeRTOS had lower control-start latency and a smaller kernel.
-- No real robot or motor was driven. The control workload is a synthetic, timing-representative task set.
-- Everything known to be weak or unexplained is in [docs/LIMITATIONS.md](docs/LIMITATIONS.md). That includes
-  the unisolated cause of the +3.3 us Phase 2 shift and the starvation of the command path under overload.
+| Component | Evidence | Environment |
+|---|---|---|
+| Phase 1 runtime | 10,429,500 control periods (2.9 h), 0 deadline misses, 0 overruns, 0 faults, no reset; 17/17 fault-campaign cases pass on the final firmware | one UNO R4 WiFi (RA4M1), physical board |
+| Phase 1 latency comparison | control start p50 / p99: Kestrel 24.6 / 44.9 us, FreeRTOS 11.1.0 15.9 / 18.7 us, Zephyr 4.2.0 32.7 / 44.6 us, superloop 32.0 / 54.7 us | same six-task workload and drivers on the same board |
+| Phase 2 fault isolation | 10,003,440 control periods with 11 forced ESP32-S3 crashes: 0 RA4 resets, 0 critical misses, 0 desyncs; 15,000 malformed frames, 0 accepted; 32/32 stale frames rejected | UNO R4 WiFi (RA4M1 + ESP32-S3 fork), physical board |
+| Phase 2 cost | fixed +3.3 us at control start-latency p99 (44.54 -> 47.88 us) | UNO R4 WiFi, physical board |
+| Control workload | synthetic, timing-representative task set | UNO R4 WiFi, physical board |
 
 ## Reproduce
 
@@ -195,7 +190,7 @@ scripts/demo.sh --esp    # also crashes the ESP32-S3 and shows the RA4M1 kept ru
 scripts/demo_record.sh   # the --esp run for screen recording, with a transcript
 ```
 Lines marked `[live]` come from the board during the run. The closing block quotes the recorded campaigns
-from their result files. The demo is a walkthrough, not evidence ([docs/DEMO.md](docs/DEMO.md)).
+from their result files. The demo is a walkthrough; the evidence is the recorded campaigns above ([docs/DEMO.md](docs/DEMO.md)).
 
 ## Repository
 
@@ -210,22 +205,31 @@ from their result files. The demo is a walkthrough, not evidence ([docs/DEMO.md]
 | `results/` | per-run JSON summaries and hashes of the raw captures (raw data kept outside Git) |
 | `docs/` | specification, design, results, limitations |
 
-## Status and future work
+## Open questions
 
-v1.0 is complete; no further features are planned. Legitimate open questions, not scheduled:
-- reproduce the campaigns on a second board;
-- isolate the cause of the +3.3 us Phase 2 p99 shift;
-- evaluate the runtime on another Cortex-M target;
-- formal-verification experiments on the scheduler and IPC primitives.
+v1.0 is complete; these are open questions, not scheduled work:
+
+- Reproduce the campaigns on a second board.
+- Isolate the cause of the +3.3 us Phase 2 p99 shift.
+- Evaluate the runtime on another Cortex-M target.
+
+## Limitations
+
+- Evaluated on one physical UNO R4 WiFi.
+- The runtime makes no RTOS, MISRA or SIL certification claim (MISRA-inspired rules are listed in the architecture notes) and is not formally verified.
+- Phase 2 isolates faults on the UART link. The ESP32-S3 keeps physical RESET, boot-mode and SWD control over the RA4M1, so it is not a security boundary.
+- FreeRTOS had lower control-start latency and a smaller kernel.
+- The control workload is a synthetic task set; no robot or motor was driven.
+- The cause of the +3.3 us Phase 2 p99 shift is not isolated, and the command path starves under overload. Everything known to be weak or unexplained is in [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
 
 ## Documents
 
 [SPEC](docs/SPEC.md) · [ARCHITECTURE](docs/ARCHITECTURE.md) · [SCHEDULER](docs/SCHEDULER.md) ·
 [CONTEXT_SWITCH](docs/CONTEXT_SWITCH.md) · [MEMORY](docs/MEMORY.md) · [FAULT_HANDLING](docs/FAULT_HANDLING.md) ·
 [DRIVERS](docs/DRIVERS.md) · [TEST_PLAN](docs/TEST_PLAN.md) · [BENCHMARKS](docs/BENCHMARKS.md) ·
-[DESIGN_DECISIONS](docs/DESIGN_DECISIONS.md) · [ENGINEERING_LOG](docs/ENGINEERING_LOG.md) ·
+[DESIGN_DECISIONS](docs/DESIGN_DECISIONS.md) ·
 [LIMITATIONS](docs/LIMITATIONS.md) · [PHASE2_RESULTS](docs/PHASE2_RESULTS.md) ·
-[PUBLICATION_AUDIT](docs/PUBLICATION_AUDIT.md) · [CHANGELOG](CHANGELOG.md) · [PORTFOLIO](docs/PORTFOLIO.md) ·
+[CHANGELOG](CHANGELOG.md) ·
 [SPLIT_ARCHITECTURE](docs/SPLIT_ARCHITECTURE.md) (historical Phase 1-era plan)
 
 ## License
