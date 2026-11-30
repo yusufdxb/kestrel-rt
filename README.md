@@ -39,9 +39,10 @@ task watchdog, RESET-glitch fix). Third-party code in the runtime: the CMSIS reg
 FreeRTOS is faster on this path. Kestrel was built for ownership, analyzability and defined fault and overload
 behavior, not to win the latency benchmark.
 
+**Limits, up front:** one board tested; not certified (RTOS, MISRA, SIL) and not formally verified; Phase 2 is fault isolation, not a security boundary; no motor was driven; the cause of the +3.3 us Phase 2 cost is not isolated.
+
 Scope, evidence and limitations: [Validation](#validation), [Limitations](#limitations) and [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
 
-**What went wrong on the way** (kept, with root causes and fixes): [docs/ENGINEERING_LOG.md](docs/ENGINEERING_LOG.md).
 **Live demo** on the board in about two minutes: [docs/DEMO.md](docs/DEMO.md).
 
 ## Architecture
@@ -125,8 +126,8 @@ drop-over-block telemetry, binary tracing and the Phase 2 communications budget.
 
 ## What went wrong
 
-The failures found on hardware are kept in the record, each written as failure, root cause, fix and
-regression test ([docs/ENGINEERING_LOG.md](docs/ENGINEERING_LOG.md)). Examples:
+The failures found on hardware, each written as failure, root cause, fix and
+regression test. Examples:
 - Host commands were lost in fault runs 2 and 3: UART overruns while the timer ISR ran. Fixed with DMA reception.
 - A contained fault caused a control deadline miss: the handler wrote the crash record in place. The write
   was moved out of the handler.
@@ -140,7 +141,7 @@ regression test ([docs/ENGINEERING_LOG.md](docs/ENGINEERING_LOG.md)). Examples:
 
 | Component | Evidence | Environment |
 |---|---|---|
-| Phase 1 runtime | 10,429,500 control periods (2.9 h), 0 deadline misses, 0 overruns, 0 faults, no reset; 17/17 fault-campaign cases pass | one UNO R4 WiFi (RA4M1), physical board |
+| Phase 1 runtime | 10,429,500 control periods (2.9 h), 0 deadline misses, 0 overruns, 0 faults, no reset; 17/17 fault-campaign cases pass on the final firmware | one UNO R4 WiFi (RA4M1), physical board |
 | Phase 1 latency comparison | control start p50 / p99: Kestrel 24.6 / 44.9 us, FreeRTOS 11.1.0 15.9 / 18.7 us, Zephyr 4.2.0 32.7 / 44.6 us, superloop 32.0 / 54.7 us | same six-task workload and drivers on the same board |
 | Phase 2 fault isolation | 10,003,440 control periods with 11 forced ESP32-S3 crashes: 0 RA4 resets, 0 critical misses, 0 desyncs; 15,000 malformed frames, 0 accepted; 32/32 stale frames rejected | UNO R4 WiFi (RA4M1 + ESP32-S3 fork), physical board |
 | Phase 2 cost | fixed +3.3 us at control start-latency p99 (44.54 -> 47.88 us) | UNO R4 WiFi, physical board |
@@ -204,7 +205,9 @@ from their result files. The demo is a walkthrough; the evidence is the recorded
 | `results/` | per-run JSON summaries and hashes of the raw captures (raw data kept outside Git) |
 | `docs/` | specification, design, results, limitations |
 
-## Roadmap
+## Open questions
+
+v1.0 is complete; these are open questions, not scheduled work:
 
 - Reproduce the campaigns on a second board.
 - Isolate the cause of the +3.3 us Phase 2 p99 shift.
@@ -217,16 +220,16 @@ from their result files. The demo is a walkthrough; the evidence is the recorded
 - Phase 2 isolates faults on the UART link. The ESP32-S3 keeps physical RESET, boot-mode and SWD control over the RA4M1, so it is not a security boundary.
 - FreeRTOS had lower control-start latency and a smaller kernel.
 - The control workload is a synthetic task set; no robot or motor was driven.
-- The cause of the +3.3 us Phase 2 p99 shift and the starvation of the command path under overload are not isolated. Everything known to be weak is in [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
+- The cause of the +3.3 us Phase 2 p99 shift is not isolated, and the command path starves under overload. Everything known to be weak or unexplained is in [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
 
 ## Documents
 
 [SPEC](docs/SPEC.md) · [ARCHITECTURE](docs/ARCHITECTURE.md) · [SCHEDULER](docs/SCHEDULER.md) ·
 [CONTEXT_SWITCH](docs/CONTEXT_SWITCH.md) · [MEMORY](docs/MEMORY.md) · [FAULT_HANDLING](docs/FAULT_HANDLING.md) ·
 [DRIVERS](docs/DRIVERS.md) · [TEST_PLAN](docs/TEST_PLAN.md) · [BENCHMARKS](docs/BENCHMARKS.md) ·
-[DESIGN_DECISIONS](docs/DESIGN_DECISIONS.md) · [ENGINEERING_LOG](docs/ENGINEERING_LOG.md) ·
+[DESIGN_DECISIONS](docs/DESIGN_DECISIONS.md) ·
 [LIMITATIONS](docs/LIMITATIONS.md) · [PHASE2_RESULTS](docs/PHASE2_RESULTS.md) ·
-[PUBLICATION_AUDIT](docs/PUBLICATION_AUDIT.md) · [CHANGELOG](CHANGELOG.md) · [PORTFOLIO](docs/PORTFOLIO.md) ·
+[CHANGELOG](CHANGELOG.md) ·
 [SPLIT_ARCHITECTURE](docs/SPLIT_ARCHITECTURE.md) (historical Phase 1-era plan)
 
 ## License
