@@ -11,9 +11,9 @@ Source: `arch/armv7m/context_switch.S` (PendSV, SVC entry, first-task start), `k
 | system task (comms), idle | thread | PSP | privileged |
 | ISRs, SVC, PendSV, faults | handler | MSP (2 KB at the top of SRAM, 32 B guard at its bottom) | privileged |
 
-`k_start_first()` moves the boot thread onto a throwaway PSP (`CONTROL.SPSEL = 1`), resets MSP to the top of
+`k_start_first()` moves the boot thread onto a temporary PSP (`CONTROL.SPSEL = 1`), resets MSP to the top of
 the main stack (so the whole MSP is available to handlers), enables interrupts and pends PendSV. The first
-PendSV saves that boot context into its throwaway stack and never resumes it.
+PendSV saves that boot context into its temporary stack and never resumes it.
 
 ## Sequence
 

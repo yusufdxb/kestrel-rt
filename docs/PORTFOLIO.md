@@ -39,7 +39,7 @@ perception. Kestrel-RT is a small, fully inspectable instance of that problem:
 - fault handling that separates "park this task" from "reset the board", with a crash record that survives the reset;
 - mixed criticality: a network processor that can flood, hang or crash without reaching the control loop;
 - stress and fault-injection validation on real hardware, with failures kept and root-caused;
-- honest comparison against production RTOSes, including where they win.
+- comparison against production RTOSes, including where they win.
 
 ## Interview counterweights (say these before being asked)
 - FreeRTOS had lower start latency (p50 15.9 vs 24.6 us). Kestrel spends that on per-job deadline accounting,

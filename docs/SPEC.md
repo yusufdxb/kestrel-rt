@@ -10,7 +10,7 @@ controller. It runs on the Renesas RA4M1 (Arm Cortex-M4F, 48 MHz, 256 KB flash, 
 UNO R4 WiFi, starting from its own reset handler. It exists to show a fully understood runtime with
 measured engineering tradeoffs, not to compete with general-purpose RTOSes.
 
-Kestrel is NOT:
+Kestrel is not:
 
 - a general-purpose RTOS, a POSIX layer, or a userspace/process kernel;
 - a claim of a new scheduling algorithm;
