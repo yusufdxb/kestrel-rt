@@ -13,7 +13,7 @@ logs). ESP32-S3 = communications, untrusted domain (Wi-Fi, network stack, remote
 transport). The ESP32 never changes critical RA4 state asynchronously: every command crosses a validated mailbox
 protocol and is applied at a defined safe point.
 
-## Hardware path (from the board files; Phase 2 runs on this link)
+## Hardware path (from the board files)
 - RA4M1 SCI1 on P501 (TXD) / P502 (RXD) is wired to the ESP32-S3 ("TX/RX WIFI" in the Arduino variant), separate
   from the SCI9 USB bridge link.
 
