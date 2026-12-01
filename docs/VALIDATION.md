@@ -25,7 +25,9 @@ v1.0 is complete; these are open questions, not scheduled work:
 - Isolate the cause of the +3.3 us Phase 2 p99 shift.
 - Evaluate the runtime on another Cortex-M target.
 
-## Limitations (full list in the README)
+## Limitations
+
+The full list is in [LIMITATIONS](LIMITATIONS.md).
 
 - Evaluated on one physical UNO R4 WiFi.
 - The runtime makes no RTOS, MISRA or SIL certification claim (MISRA-inspired rules are listed in the architecture notes) and is not formally verified.

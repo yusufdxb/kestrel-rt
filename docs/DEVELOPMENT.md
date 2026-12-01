@@ -65,7 +65,7 @@ scripts/demo.sh --esp    # also crashes the ESP32-S3 and shows the RA4M1 kept ru
 scripts/demo_record.sh   # the --esp run for screen recording, with a transcript
 ```
 Lines marked `[live]` come from the board during the run. The closing block quotes the recorded campaigns
-from their result files. The demo is a walkthrough; the evidence is the recorded campaigns above ([docs/DEMO.md](DEMO.md)).
+from their result files. The demo is a walkthrough; the evidence is the recorded campaigns in [RESULTS](RESULTS.md) ([DEMO](DEMO.md)).
 
 ## Repository layout
 
