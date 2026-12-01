@@ -18,7 +18,7 @@ named on each line. The demo does not reproduce the 10M-period soaks; it shows t
 
 | Time | Show | Say |
 |---|---|---|
-| 0:00 | README architecture figures | One Cortex-M4F runs the real-time domain on Kestrel; the ESP32-S3 is an untrusted network processor behind a bounded UART/DMA link. |
+| 0:00 | Architecture figures (README, docs/figures) | One Cortex-M4F runs the real-time domain on Kestrel; the ESP32-S3 is an untrusted network processor behind a bounded UART/DMA link. |
 | 0:20 | `board` and `runtime` stages | Own startup from the reset vector, no vendor RTOS. Six tasks plus the link task, with deadline-miss counters kept by the kernel. |
 | 0:40 | `timing` stage | Per-job records streamed from the kernel: control start latency p50 ~25 us, p99 ~48 us, 0 misses. |
 | 1:00 | `fault` stage | A NULL write in an unprivileged task: the MPU traps it, the crash record is captured in ~45 us, the task is parked, control keeps running with 0 misses. |
