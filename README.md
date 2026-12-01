@@ -2,14 +2,12 @@
 
 A zero-allocation bare-metal real-time runtime in C for ARM Cortex-M4F (Renesas RA4M1, 48 MHz), built from the reset vector up. It is extended into a split-criticality design that isolates the real-time domain from an untrusted ESP32-S3 network chip on the same board.
 
-<p align="center"><a href="https://youtu.be/AfcJQIyyuUY"><img src="https://img.youtube.com/vi/AfcJQIyyuUY/maxresdefault.jpg" width="360" alt="Kestrel-RT demo video: the ESP32-S3 is crashed on the physical board while the Cortex-M4F control loop keeps its deadlines"></a></p>
-<p align="center"><sub>25 s demo on the physical board (<a href="docs/DEMO.md">script</a>)</sub></p>
-
-## Headline result
-
 **10.4 million control periods, zero missed deadlines**
 
 One soak at nominal load (10,429,500 control periods, 2.9 h). A second soak of 10,003,440 periods with 11 forced crashes of the untrusted ESP32-S3 network chip had 0 controller resets and 0 missed deadlines.
+
+<p align="center"><a href="https://youtu.be/AfcJQIyyuUY"><img src="https://img.youtube.com/vi/AfcJQIyyuUY/maxresdefault.jpg" width="700" alt="Kestrel-RT demo video: the ESP32-S3 is crashed on the physical board while the Cortex-M4F control loop keeps its deadlines"></a></p>
+<p align="center"><sub>25 s demo on the physical board (<a href="docs/DEMO.md">script</a>)</sub></p>
 
 ## What it does
 
