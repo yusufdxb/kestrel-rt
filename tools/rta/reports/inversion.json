@@ -1,0 +1,319 @@
+{
+ "model": "inversion",
+ "title": "Priority-inversion demo, ceiling protocol",
+ "generated_by": "tools/rta/rta_analyze.py report",
+ "input_kind": "measured high-water marks x margin, plus assumed interrupt costs",
+ "nominal": {
+  "margin": 1.25,
+  "extra_interrupts": [],
+  "tasks": [
+   {
+    "task": "H",
+    "priority": 7,
+    "critical": false,
+    "D_us": 20000.0,
+    "observed_max_exec_us": null,
+    "C_us": 71.7,
+    "B_us": 2119.4,
+    "own_us": 323.8,
+    "tasks_us": 0.0,
+    "timer_us": 351.9,
+    "irq_us": 167.9,
+    "R_us": 2963.0,
+    "meets_deadline": true,
+    "reason": "meets deadline"
+   },
+   {
+    "task": "M",
+    "priority": 5,
+    "critical": false,
+    "D_us": 20000.0,
+    "observed_max_exec_us": null,
+    "C_us": 5005.0,
+    "B_us": 2119.4,
+    "own_us": 5357.1,
+    "tasks_us": 376.0,
+    "timer_us": 422.2,
+    "irq_us": 439.8,
+    "R_us": 8714.6,
+    "meets_deadline": true,
+    "reason": "meets deadline"
+   },
+   {
+    "task": "comms",
+    "priority": 3,
+    "critical": false,
+    "D_us": 10000.0,
+    "observed_max_exec_us": 788.6,
+    "C_us": 985.7,
+    "B_us": 1059.7,
+    "own_us": 1004.0,
+    "tasks_us": 5785.3,
+    "timer_us": 422.2,
+    "irq_us": 439.8,
+    "R_us": 8711.0,
+    "meets_deadline": true,
+    "reason": "meets deadline"
+   },
+   {
+    "task": "L",
+    "priority": 2,
+    "critical": false,
+    "D_us": 20000.0,
+    "observed_max_exec_us": null,
+    "C_us": 1036.1,
+    "B_us": 23.6,
+    "own_us": 1054.4,
+    "tasks_us": 6823.1,
+    "timer_us": 422.2,
+    "irq_us": 439.8,
+    "R_us": 8763.2,
+    "meets_deadline": true,
+    "reason": "meets deadline"
+   }
+  ],
+  "all_ok": true,
+  "critical_ok": null,
+  "verdict": "SCHEDULABLE ASSUMING every job executes for at most 1.25 x its observed maximum, kernel overheads stay below 1.25 x theirs, and interrupt costs and rates stay within the assumed ones"
+ },
+ "observed_maxima_no_margin": {
+  "margin": 1.0,
+  "extra_interrupts": [],
+  "tasks": [
+   {
+    "task": "H",
+    "priority": 7,
+    "critical": false,
+    "D_us": 20000.0,
+    "observed_max_exec_us": null,
+    "C_us": 63.1,
+    "B_us": 2099.0,
+    "own_us": 305.5,
+    "tasks_us": 0.0,
+    "timer_us": 296.0,
+    "irq_us": 167.9,
+    "R_us": 2868.4,
+    "meets_deadline": true,
+    "reason": "meets deadline"
+   },
+   {
+    "task": "M",
+    "priority": 5,
+    "critical": false,
+    "D_us": 20000.0,
+    "observed_max_exec_us": null,
+    "C_us": 5005.0,
+    "B_us": 2099.0,
+    "own_us": 5347.4,
+    "tasks_us": 347.9,
+    "timer_us": 355.2,
+    "irq_us": 421.7,
+    "R_us": 8571.2,
+    "meets_deadline": true,
+    "reason": "meets deadline"
+   },
+   {
+    "task": "comms",
+    "priority": 3,
+    "critical": false,
+    "D_us": 10000.0,
+    "observed_max_exec_us": 788.6,
+    "C_us": 788.6,
+    "B_us": 1049.5,
+    "own_us": 803.5,
+    "tasks_us": 5737.8,
+    "timer_us": 355.2,
+    "irq_us": 421.7,
+    "R_us": 8367.7,
+    "meets_deadline": true,
+    "reason": "meets deadline"
+   },
+   {
+    "task": "L",
+    "priority": 2,
+    "critical": false,
+    "D_us": 20000.0,
+    "observed_max_exec_us": null,
+    "C_us": 1030.4,
+    "B_us": 19.1,
+    "own_us": 1045.2,
+    "tasks_us": 6568.8,
+    "timer_us": 355.2,
+    "irq_us": 421.7,
+    "R_us": 8410.1,
+    "meets_deadline": true,
+    "reason": "meets deadline"
+   }
+  ],
+  "all_ok": true,
+  "critical_ok": null,
+  "verdict": "SCHEDULABLE ASSUMING every job executes for at most 1 x its observed maximum, kernel overheads stay below 1 x theirs, and interrupt costs and rates stay within the assumed ones"
+ },
+ "sensitivity": {
+  "unit": "factor on the observed maximum execution time; kernel overheads at the model margin",
+  "all_tasks": 1.207,
+  "all_tasks_critical_deadlines_only": null,
+  "one_task_at_a_time": {
+   "H": 18.221,
+   "M": 1.246,
+   "L": 2.191,
+   "comms": 2.815
+  },
+  "assumed_interrupt_cost": 3.497,
+  "kernel_overhead_on_top_of_margin": 2.834
+ },
+ "with_error_interrupts": {
+  "host_rx_error": {
+   "margin": {
+    "margin": 1.25,
+    "extra_interrupts": [
+     "host_rx_error"
+    ],
+    "tasks": [
+     {
+      "task": "H",
+      "priority": 7,
+      "critical": false,
+      "D_us": 20000.0,
+      "observed_max_exec_us": null,
+      "C_us": 71.7,
+      "B_us": 2119.4,
+      "own_us": 323.8,
+      "tasks_us": 0.0,
+      "timer_us": 351.9,
+      "irq_us": 1229.8,
+      "R_us": 4024.9,
+      "meets_deadline": true,
+      "reason": "meets deadline"
+     },
+     {
+      "task": "M",
+      "priority": 5,
+      "critical": false,
+      "D_us": 20000.0,
+      "observed_max_exec_us": null,
+      "C_us": 5005.0,
+      "B_us": 2119.4,
+      "own_us": 5357.1,
+      "tasks_us": 376.0,
+      "timer_us": 527.8,
+      "irq_us": 3569.4,
+      "R_us": 11949.7,
+      "meets_deadline": true,
+      "reason": "meets deadline"
+     },
+     {
+      "task": "comms",
+      "priority": 3,
+      "critical": false,
+      "D_us": 10000.0,
+      "observed_max_exec_us": 788.6,
+      "C_us": 985.7,
+      "B_us": 1059.7,
+      "own_us": 1004.0,
+      "tasks_us": 5785.3,
+      "timer_us": 527.8,
+      "irq_us": 3569.4,
+      "R_us": 11946.2,
+      "meets_deadline": false,
+      "reason": "deadline can be missed"
+     },
+     {
+      "task": "L",
+      "priority": 2,
+      "critical": false,
+      "D_us": 20000.0,
+      "observed_max_exec_us": null,
+      "C_us": 1036.1,
+      "B_us": 23.6,
+      "own_us": 1054.4,
+      "tasks_us": 7861.0,
+      "timer_us": 527.8,
+      "irq_us": 4031.9,
+      "R_us": 13498.7,
+      "meets_deadline": true,
+      "reason": "meets deadline"
+     }
+    ],
+    "all_ok": false,
+    "critical_ok": null,
+    "verdict": "NOT SHOWN SCHEDULABLE assuming every job executes for at most 1.25 x its observed maximum, kernel overheads stay below 1.25 x theirs, and interrupt costs and rates stay within the assumed ones (including: host_rx_error)"
+   },
+   "no_margin": {
+    "margin": 1.0,
+    "extra_interrupts": [
+     "host_rx_error"
+    ],
+    "tasks": [
+     {
+      "task": "H",
+      "priority": 7,
+      "critical": false,
+      "D_us": 20000.0,
+      "observed_max_exec_us": null,
+      "C_us": 63.1,
+      "B_us": 2099.0,
+      "own_us": 305.5,
+      "tasks_us": 0.0,
+      "timer_us": 296.0,
+      "irq_us": 1173.8,
+      "R_us": 3874.2,
+      "meets_deadline": true,
+      "reason": "meets deadline"
+     },
+     {
+      "task": "M",
+      "priority": 5,
+      "critical": false,
+      "D_us": 20000.0,
+      "observed_max_exec_us": null,
+      "C_us": 5005.0,
+      "B_us": 2099.0,
+      "own_us": 5347.4,
+      "tasks_us": 347.9,
+      "timer_us": 444.1,
+      "irq_us": 3526.0,
+      "R_us": 11764.4,
+      "meets_deadline": true,
+      "reason": "meets deadline"
+     },
+     {
+      "task": "comms",
+      "priority": 3,
+      "critical": false,
+      "D_us": 10000.0,
+      "observed_max_exec_us": 788.6,
+      "C_us": 788.6,
+      "B_us": 1049.5,
+      "own_us": 803.5,
+      "tasks_us": 5737.8,
+      "timer_us": 444.1,
+      "irq_us": 3432.1,
+      "R_us": 11466.9,
+      "meets_deadline": false,
+      "reason": "deadline can be missed"
+     },
+     {
+      "task": "L",
+      "priority": 2,
+      "critical": false,
+      "D_us": 20000.0,
+      "observed_max_exec_us": null,
+      "C_us": 1030.4,
+      "B_us": 19.1,
+      "own_us": 1045.2,
+      "tasks_us": 7399.9,
+      "timer_us": 444.1,
+      "irq_us": 3795.2,
+      "R_us": 12703.5,
+      "meets_deadline": true,
+      "reason": "meets deadline"
+     }
+    ],
+    "all_ok": false,
+    "critical_ok": null,
+    "verdict": "NOT SHOWN SCHEDULABLE assuming every job executes for at most 1 x its observed maximum, kernel overheads stay below 1 x theirs, and interrupt costs and rates stay within the assumed ones (including: host_rx_error)"
+   }
+  }
+ }
+}

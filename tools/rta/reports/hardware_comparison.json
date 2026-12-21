@@ -1,0 +1,289 @@
+{
+ "runs": {
+  "runs": 58,
+  "pairs_checked": 300,
+  "pairs_without_bound": 28,
+  "violations": [],
+  "highest_observed_over_bound": {
+   "control": 0.669,
+   "safety": 0.618,
+   "sensor": 0.564,
+   "comms": 0.702,
+   "health": 0.664,
+   "link": 0.49
+  },
+  "storm_runs_not_compared": [
+   "results/storm_kestrel_100000.json",
+   "results/storm_kestrel_200000.json",
+   "results/storm_kestrel_300000.json",
+   "results/storm_kestrel_50000.json"
+  ]
+ },
+ "sweep": {
+  "steps": [
+   {
+    "scale": 1.0,
+    "tasks": {
+     "control": {
+      "bound_us": 510.1,
+      "max_response_us": 212.3,
+      "saturated": false,
+      "misses": 0
+     },
+     "safety": {
+      "bound_us": 599.2,
+      "max_response_us": 265.0,
+      "saturated": false,
+      "misses": 0
+     },
+     "sensor": {
+      "bound_us": 701.7,
+      "max_response_us": 333.0,
+      "saturated": false,
+      "misses": 0
+     },
+     "comms": {
+      "bound_us": 1870.9,
+      "max_response_us": 1314.0,
+      "saturated": false,
+      "misses": 0
+     },
+     "health": {
+      "bound_us": 6702.8,
+      "max_response_us": 4442.3,
+      "saturated": false,
+      "misses": 0
+     }
+    }
+   },
+   {
+    "scale": 2.0,
+    "tasks": {
+     "control": {
+      "bound_us": 661.8,
+      "max_response_us": 367.0,
+      "saturated": false,
+      "misses": 0
+     },
+     "safety": {
+      "bound_us": 766.6,
+      "max_response_us": 435.0,
+      "saturated": false,
+      "misses": 0
+     },
+     "sensor": {
+      "bound_us": 895.5,
+      "max_response_us": 506.7,
+      "saturated": false,
+      "misses": 0
+     },
+     "comms": {
+      "bound_us": 2962.0,
+      "max_response_us": 1627.3,
+      "saturated": false,
+      "misses": 0
+     },
+     "health": {
+      "bound_us": 17826.2,
+      "max_response_us": 8692.0,
+      "saturated": false,
+      "misses": 0
+     }
+    }
+   },
+   {
+    "scale": 3.0,
+    "tasks": {
+     "control": {
+      "bound_us": 824.6,
+      "max_response_us": 506.0,
+      "saturated": false,
+      "misses": 0
+     },
+     "safety": {
+      "bound_us": 956.8,
+      "max_response_us": 589.3,
+      "saturated": false,
+      "misses": 0
+     },
+     "sensor": {
+      "bound_us": 1690.2,
+      "max_response_us": 674.7,
+      "saturated": false,
+      "misses": 0
+     },
+     "comms": {
+      "bound_us": 5696.1,
+      "max_response_us": 1952.3,
+      "saturated": false,
+      "misses": 0
+     },
+     "health": {
+      "bound_us": 59942.6,
+      "max_response_us": 17879.0,
+      "saturated": false,
+      "misses": 0
+     }
+    }
+   },
+   {
+    "scale": 4.0,
+    "tasks": {
+     "control": {
+      "bound_us": 978.7,
+      "max_response_us": 655.3,
+      "saturated": false,
+      "misses": 0
+     },
+     "safety": {
+      "bound_us": 1865.4,
+      "max_response_us": 754.0,
+      "saturated": false,
+      "misses": 0
+     },
+     "sensor": {
+      "bound_us": null,
+      "max_response_us": 860.3,
+      "saturated": false,
+      "misses": 0
+     },
+     "comms": {
+      "bound_us": null,
+      "max_response_us": 3791.3,
+      "saturated": false,
+      "misses": 0
+     },
+     "health": {
+      "bound_us": null,
+      "max_response_us": 21845.0,
+      "saturated": true,
+      "misses": 0
+     }
+    }
+   },
+   {
+    "scale": 4.5,
+    "tasks": {
+     "control": {
+      "bound_us": null,
+      "max_response_us": 727.7,
+      "saturated": false,
+      "misses": 0
+     },
+     "safety": {
+      "bound_us": null,
+      "max_response_us": 837.0,
+      "saturated": false,
+      "misses": 0
+     },
+     "sensor": {
+      "bound_us": null,
+      "max_response_us": 942.7,
+      "saturated": false,
+      "misses": 0
+     },
+     "comms": {
+      "bound_us": null,
+      "max_response_us": 5831.0,
+      "saturated": false,
+      "misses": 0
+     },
+     "health": {
+      "bound_us": null,
+      "max_response_us": 21845.0,
+      "saturated": true,
+      "misses": 0
+     }
+    }
+   },
+   {
+    "scale": 5.0,
+    "tasks": {
+     "control": {
+      "bound_us": null,
+      "max_response_us": 804.0,
+      "saturated": false,
+      "misses": 0
+     },
+     "safety": {
+      "bound_us": null,
+      "max_response_us": 918.0,
+      "saturated": false,
+      "misses": 0
+     },
+     "sensor": {
+      "bound_us": null,
+      "max_response_us": 1827.7,
+      "saturated": false,
+      "misses": 0
+     },
+     "comms": {
+      "bound_us": null,
+      "max_response_us": 3646.3,
+      "saturated": false,
+      "misses": 0
+     },
+     "health": {
+      "bound_us": null,
+      "max_response_us": 21845.0,
+      "saturated": true,
+      "misses": 0
+     }
+    }
+   },
+   {
+    "scale": 5.25,
+    "tasks": {
+     "control": {
+      "bound_us": null,
+      "max_response_us": 855.7,
+      "saturated": false,
+      "misses": 0
+     },
+     "safety": {
+      "bound_us": null,
+      "max_response_us": 973.0,
+      "saturated": false,
+      "misses": 0
+     },
+     "sensor": {
+      "bound_us": null,
+      "max_response_us": 1925.0,
+      "saturated": false,
+      "misses": 0
+     },
+     "comms": {
+      "bound_us": null,
+      "max_response_us": 21845.0,
+      "saturated": true,
+      "misses": 10
+     },
+     "health": {
+      "bound_us": null,
+      "max_response_us": 21845.0,
+      "saturated": true,
+      "misses": 35
+     }
+    }
+   },
+   {
+    "scale": 5.5,
+    "note": "tasks starved, no maxima recorded"
+   },
+   {
+    "scale": 5.75,
+    "note": "tasks starved, no maxima recorded"
+   },
+   {
+    "scale": 6.0,
+    "note": "tasks starved, no maxima recorded"
+   },
+   {
+    "scale": 6.5,
+    "note": "tasks starved, no maxima recorded"
+   }
+  ],
+  "predicted_ok_but_missed": 0,
+  "response_above_bound": 0
+ }
+}

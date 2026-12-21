@@ -1,153 +1,195 @@
-# Fixed-Priority Response-Time Analysis and Schedulability
+# Schedulability analysis
 
-Exact fixed-priority Response-Time Analysis (RTA) and schedulability verification for Kestrel-RT on the Renesas RA4M1 (ARM Cortex-M4F, 48 MHz), implemented in [`tools/rta/rta_analyze.py`](../tools/rta/rta_analyze.py) with source-derived task-set models in [`tools/rta/tasksets/`](../tools/rta/tasksets/) and automated regression tests in [`tools/rta/test_rta.py`](../tools/rta/test_rta.py).
-
-## 1. Analytical Model
-
-Kestrel-RT schedules up to 8 static application tasks with unique fixed priorities `1..7` (`idle = 0`) on a single Cortex-M4F core with synchronous first release at `t0` (critical instant) and constrained deadlines $0 < D_i \le T_i$ (`docs/SCHEDULER.md`).
-
-For each periodic task $\tau_i$, the worst-case response time $R_i = J_i + w_i$ is solved by exact Joseph & Pandya / Audsley fixed-point iteration:
-
-$$w_i^{(k+1)} = C_i^{\text{eff}} + B_i + \sum_{j \in hp(i)} \left\lceil \frac{w_i^{(k)} + J_j}{T_j} \right\rceil C_j^{\text{eff}} + \sum_{q \in \text{IRQ}} N_q\!\left(w_i^{(k)}\right) C_q$$
-
-starting from $w_i^{(0)} = C_i^{\text{eff}} + B_i$, until $w_i^{(k+1)} = w_i^{(k)}$ (converged) or the bound exceeds the divergence cap. A task is schedulable iff it converges and $R_i \le D_i$.
-
-### Term Definitions (Traced to Source)
-
-1. **Effective job execution time ($C_i^{\text{eff}} = \lceil \alpha C_i \rceil + O_{\text{job}}$)**:
-   - $C_i$: Task execution time in CPU cycles (`wcet_cyc`), scaled by uniform sensitivity multiplier $\alpha$ (nominal $\alpha = 1.0$).
-   - $O_{\text{job}} = C_{\text{alarm\_isr}} + 2 \cdot C_{\text{pendsv}}$: Tickless release timer ISR (`k_alarm_isr`, `kernel/scheduler/sched.c`) plus two PendSV context switches (`arch/armv7m/context_switch.S`, switch-in and switch-out).
-   - **Conservatism note**: Kestrel-RT's on-target `wcet_cyc` already includes interrupts that hit the task while running and the `SVC_WAIT_PERIOD` job-end system call (`kernel/scheduler/sched.c:k_job_end_locked`). Adding $O_{\text{job}}$ and $I_{\text{irq}}$ on top of measured `wcet_cyc` is therefore conservatively safe (never underestimates $R_i$).
-
-2. **Blocking term ($B_i = B_{\text{kernel}} + B_{\text{mutex}, i}$)**:
-   - **Kernel non-preemptible blocking ($B_{\text{kernel}}$)**: Derived from `arch/armv7m/cpu.h` (`KPRIO_TIMER = 1`, `KPRIO_DEVICE = 2`, `KPRIO_SVC = 4`, `KPRIO_PENDSV = 15`) and `PRIMASK` critical sections (`kcrit_enter()`/`kcrit_exit()`):
-     $$B_{\text{kernel}} = \max(C_{\text{svc\_crit}}, C_{\text{pendsv}}) + L_{\text{irq\_entry}} + B_{\text{margin}}$$
-     - Phase 1 (`results/cmp_kestrel_v2.json`): $\max(549, 654) + 203 + 103 = 960\text{ cyc}$ (`20.00 us`).
-     - Phase 2 (`p2_B1.json`, `p2_FF5.json`, `soak_p2.json` envelope): $\max(535, 1114) + 229 + 97 = 1,440\text{ cyc}$ (`30.00 us`).
-   - **Priority-ceiling mutex blocking ($B_{\text{mutex}, i}$)**: Under Immediate Priority Ceiling Protocol (`KMUTEX_CEILING`, `kernel/ipc/mutex.c`), a holder is raised immediately to scheduler level $2 \cdot \text{ceiling} + 1$, bounding blocking to a single critical section:
-     $$B_{\text{mutex}, i} = \max \left\{ CS_{k, m} \;\middle|\; \text{prio}(\tau_k) < \text{prio}(\tau_i) \text{ and } \text{ceiling}(m) \ge \text{prio}(\tau_i) \right\}$$
-     - In `apps/benchmark/main.c` and `apps/phase2/main.c`, all IPC uses lock-free seqlock mailboxes (`kmailbox_t`) and SPSC rings (`kq_spsc_t`), so $B_{\text{mutex}, i} = 0$.
-     - In `apps/inversion/main.c`, `m_res` (`ceiling = 7`, held by `L` for `1,000 us`) yields $B_{\text{mutex}, H} = B_{\text{mutex}, M} = B_{\text{mutex}, \text{comms}} = 1,000\text{ us}$ and $B_{\text{mutex}, L} = 0$.
-
-3. **Interrupt interference ($I_{\text{irq}}$)**:
-   - Standard sporadic/periodic ISRs: $N_q(w) = \lceil w / T_q^{\min} \rceil$.
-   - Storm-guarded burst ISRs (`drivers/uart/sci1_link.c`, `LINK_ERR_STORM = 32` errors at `10 us` 1 Mbaud character spacing per `LINK_MUTE_MS = 20 ms` mute window):
-     $$N_{\text{burst}}(w) = \left\lfloor \frac{w - 1}{T_{\text{mute}}} \right\rfloor N_b + \min\!\left(N_b,\; \left\lceil \frac{((w - 1) \bmod T_{\text{mute}}) + 1}{T_{\text{char}}} \right\rceil\right)$$
-     This arrival function is monotonically non-decreasing in $w$, preserving exact fixed-point convergence.
-   - Modeled ISRs from source:
-     - `adc_trigger_isr` (`drivers/adc/adc.c`, GPT2 @ 2 kHz, `KPRIO_DEVICE = 2`): $T = 500\text{ us}$, $C = 144\text{ cyc}$ (`3.0 us`).
-     - `adc_scan_end_isr` (`drivers/adc/adc.c`, ADC0 @ 2 kHz, `KPRIO_DEVICE = 2`): $T = 500\text{ us}$, $C = 288\text{ cyc}$ (`6.0 us`).
-     - `sci9_tx_chunk_isrs` (`drivers/uart/sci_uart.c`, DMAC0 end + TEI, `KPRIO_DEVICE = 2`): $T = 2,500\text{ us}$, $C = 384\text{ cyc}$ (`8.0 us` pair). SCI9 RX uses DMAC1 repeat mode (ISR only every 32 MB).
-     - `gpt0_ovf_isr` (`kernel/time/timebase.c`, `KPRIO_TIMER = 1`): $T = 89.48\text{ s}$, $C = 120\text{ cyc}$ (`2.5 us`).
-     - Phase 2 `sci1_tx_chunk_isrs` (`drivers/uart/sci1_link.c`, DMAC2 end + TEI, `KPRIO_DEVICE = 2`): $T = 5,000\text{ us}$, $C = 384\text{ cyc}$ (`8.0 us` pair). SCI1 RX uses DMAC3 repeat mode (ISR only every 64 MB).
-     - Phase 2 fault mode `sci1_eri_storm_guarded`: $N_b = 32$, $T_{\text{char}} = 10\text{ us}$, $T_{\text{mute}} = 20\text{ ms}$, $C = 200\text{ cyc}$ (`4.17 us`).
-
-## 2. Explicit Separation of Measured Data vs Analytical Bounds
-
-| Basis | Source | What It Represents |
-|---|---|---|
-| **Measured hardware distributions** | `results/cmp_kestrel_v2.json`, `results/soak_10M.json`, `results/p2_B1.json`, `results/p2_FF5.json`, `results/phase2/soak_p2.json` | Observed p50, p95, p99, and maximum cycle/tick counts over 10.43M (Phase 1) and 10.00M (Phase 2) control periods on one physical UNO R4 WiFi. |
-| **Analytical RTA bounds ($\alpha = 1.0$)** | `tools/rta/rta_analyze.py` | Worst-case response time $R_i$ under critical-instant phasing, measured max $C_i$, max kernel overhead $O_{\text{job}}$, kernel blocking $B_{\text{kernel}}$, and worst-case ISR arrivals. |
-| **Sensitivity / margin bounds ($\alpha = 1.25, 1.5, 2.0, \alpha^*$)** | `tools/rta/rta_analyze.py --sensitivity` | Analytical schedulability under uniform WCET inflation to quantify margin against unexercised paths or workload growth. |
-
-**Important limitation**: Static binary WCET analysis (such as aiT or OTAWA) was **not** performed. All $C_i$ inputs are Measurement-Based Execution Times (MBET) from hardware runs plus explicit scaling margins.
-
-## 3. Phase 1 Results (`apps/benchmark/main.c`)
-
-Model: [`tools/rta/tasksets/kestrel_phase1.json`](../tools/rta/tasksets/kestrel_phase1.json)
-Overheads: $O_{\text{job}} = 2,379\text{ cyc}$ (`49.56 us`), $B_{\text{kernel}} = 960\text{ cyc}$ (`20.00 us`).
-Utilization: $U_{\text{tasks}} = 0.3381$, $U_{\text{ovh}} = 0.1046$, $U_{\text{irq}} = 0.0212$, **$U_{\text{total}} = 0.4639$** (Liu-Layland bound $0.7435$ PASS; Hyperbolic $1.5118 \le 2.0$ PASS; Audsley OPA FEASIBLE in exact Kestrel order `control > safety > sensor > comms > health`).
-Aperiodic task: `logger` (priority 1, stack budget 1,024 B, measured 104 B) runs only when all periodic tasks are blocked.
-
-| Task | Prio | Crit | $T=D$ (us) | Stack (used/budget) | Measured $C$ p50 / p99 / max (us) | $B_i$ (us) | $I_{hp}$ (us) | $I_{\text{irq}}$ (us) | **RTA $R_i$ (us)** | **HW max resp (us)** | Slack (us) | Margin | Verdict |
-|---|---:|---|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---|
-| `control` | 7 | yes | 1,000 | 264 / 1,024 B | 172.3 / 172.7 / 181.3 | 20.00 | 0.00 | 19.50 | **270.35** | 213.17 | 729.65 | 73.0% | PASS |
-| `safety` | 6 | yes | 2,000 | 312 / 1,024 B | 40.3 / 42.7 / 49.0 | 20.00 | 230.85 | 19.50 | **368.88** | 265.58 | 1,631.12 | 81.6% | PASS |
-| `sensor` | 5 | yes | 2,000 | 256 / 1,024 B | 53.7 / 58.0 / 60.3 | 20.00 | 329.38 | 19.50 | **478.69** | 333.96 | 1,521.31 | 76.1% | PASS |
-| `comms` | 3 | no | 10,000 | 408 / 2,048 B | 229.0 / 311.3 / 788.6 | 20.00 | 670.04 | 46.50 | **1,574.69** | 1,311.96 | 8,425.31 | 84.3% | PASS |
-| `health` | 2 | no | 100,000 | 144 / 1,024 B | 2,324.7 / 2,333.3 / 2,333.8 | 20.00 | 2,848.27 | 125.50 | **5,377.17** | 4,442.13 | 94,622.83 | 94.6% | PASS |
-
-Every analytical RTA bound strictly upper-bounds the physical hardware maximum (ratio $1.20\times$ to $1.43\times$).
-
-### Phase 1 WCET Sensitivity and Breakdown Factor
-
-- **Critical breakdown factor $\alpha^*$ (all periodic tasks)**: **$2.585\times$** ($U_{\text{total}} = 1.000$)
-- **Critical breakdown factor $\alpha^*_{\text{crit}}$ (`control`, `safety`, `sensor`)**: **$3.678\times$** ($U_{\text{total}} = 1.369$)
-
-| WCET Scale | $U_{\text{total}}$ | All Periodic | Critical Tasks | `control` $R$ (us) | Failing Tasks |
-|---:|---:|---|---|---:|---|
-| 1.00x | 0.4639 | PASS | PASS | 270.35 | none |
-| 1.25x | 0.5484 | PASS | PASS | 315.69 | none |
-| 1.50x | 0.6329 | PASS | PASS | 361.02 | none |
-| 2.00x | 0.8020 | PASS | PASS | 451.65 | none |
-
-### Theory vs Hardware Overload Sweep (`results/sweep_kestrel.json`)
-
-Running `rta_analyze.py --verify-sweep results/sweep_kestrel.json` across all 11 hardware load points (`1.0x` to `6.5x`):
-- **False-safe predictions**: **0 / 11 steps** (RTA never declared a task schedulable where hardware observed a miss).
-- Predicted failure order matches hardware priority order exactly (`health` -> `comms` -> `sensor` -> `safety` -> `control`), conservatively ahead of observed hardware misses by 0.5–1.0 scale steps because rare `comms` 1 Hz spikes do not align with every critical instant.
-
-### Interrupt Storm Sensitivity (`KPRIO_STORM = 3`, 80 cyc/ISR)
-
-| Storm Rate | Storm $U_{\text{irq}}$ | $U_{\text{total}}$ | All Periodic | Critical Tasks | Predicted `control` $R$ (us) | Hardware Result (`docs/BENCHMARKS.md`) |
-|---:|---:|---:|---|---|---:|---|
-| 0 Hz | 0.000 | 0.4639 | PASS | PASS | 270.35 | 0 misses (response max 213 us) |
-| 100 kHz | 0.167 | 0.6305 | PASS | PASS | 325.35 | 0 misses |
-| 200 kHz | 0.333 | 0.7972 | PASS | PASS | 407.02 | 0 misses |
-| 300 kHz | 0.500 | 0.9639 | PASS | PASS | 559.35 | 0 misses (control exec p50 482 us + start max 62 us) |
-| 400 kHz | 0.667 | 1.1305 | FAIL | FAIL | 839.35 (`control` PASS; `sensor/comms/health` FAIL) | not run on hardware |
-| 500 kHz | 0.833 | 1.2972 | FAIL | FAIL | 1,785.69 (all FAIL) | not run on hardware |
-
-## 4. Phase 2 Results (`apps/phase2/main.c`)
-
-Model: [`tools/rta/tasksets/kestrel_phase2.json`](../tools/rta/tasksets/kestrel_phase2.json)
-Uses the **worst-case measured envelope** across `p2_B1.json` (idle), `p2_FF5.json` (83,711-frame UART flood, link exec max `327.94 us` / wall `313.8 us`), and `results/phase2/soak_p2.json` (10,003,440 control periods + 11 forced ESP32-S3 crashes).
-Overheads: $O_{\text{job}} = 3,425\text{ cyc}$ (`71.35 us`), $B_{\text{kernel}} = 1,440\text{ cyc}$ (`30.00 us`).
-Utilization: $U_{\text{tasks}} = 0.4536$, $U_{\text{ovh}} = 0.1648$, $U_{\text{irq}} = 0.0228$, **$U_{\text{total}} = 0.6412$** (Liu-Layland $0.7348$ PASS; Hyperbolic $1.7755 \le 2.0$ PASS).
-
-| Task | Prio | Crit | $T=D$ (us) | Stack (used/budget) | Envelope $C_{\max}$ (us) | $B_i$ (us) | $I_{hp}$ (us) | $I_{\text{irq}}$ (us) | **RTA $R_i$ (us)** | **HW max resp (us)** | Margin | Verdict |
-|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| `control` | 7 | yes | 1,000 | 264 / 1,024 B | 197.52 | 30.00 | 0.00 | 27.50 | **326.38** | 235.04 | 67.4% | PASS |
-| `safety` | 6 | yes | 2,000 | 312 / 1,024 B | 56.73 | 30.00 | 268.88 | 27.50 | **454.46** | 294.63 | 77.3% | PASS |
-| `sensor` | 5 | yes | 2,000 | 256 / 1,024 B | 55.40 | 30.00 | 396.96 | 36.50 | **590.21** | 360.25 | 70.5% | PASS |
-| `link` | 4 | no | 5,000 | 296 / 2,048 B | 327.94 | 30.00 | 523.71 | 36.50 | **989.50** | 666.79 | 80.2% | PASS |
-| `comms` | 3 | no | 10,000 | 700 / 2,048 B | 1,101.06 | 30.00 | 1,715.58 | 80.50 | **2,998.50** | 1,700.54 | 70.0% | PASS |
-| `health` | 2 | no | 100,000 | 152 / 1,024 B | 2,431.56 | 30.00 | 5,141.33 | 194.50 | **7,868.75** | 4,826.42 | 92.1% | PASS |
-
-- **Priority isolation**: `link` runs at priority 4, strictly below `control` (7), `safety` (6), and `sensor` (5), so `link` contributes **zero** higher-priority interference to any critical task regardless of ESP32-S3 traffic.
-- **Phase 2 breakdown factor $\alpha^*$**: **$1.790\times$** for all periodic tasks ($U = 1.000$), **$3.214\times$** for critical tasks (`control`, `safety`, `sensor`). At $2.00\times$ WCET scaling, only `comms` and `health` miss while all three critical tasks and `link` stay schedulable.
-- **F12 break-line receive-error storm (`--enable-irq sci1_eri_storm_guarded`)**: Enabling the storm-guarded SCI1 ERI burst (32 errors $\times$ 200 cyc per 20 ms mute window = `+133.3 us` worst-case burst) raises `control` $R$ from `326.38 us` to `459.71 us` (54.0% margin to 1,000 us deadline); all 6 periodic tasks remain **SCHEDULABLE**.
-
-## 5. Priority-Inversion Demonstrator (`apps/inversion/main.c`)
-
-Model: [`tools/rta/tasksets/kestrel_inversion.json`](../tools/rta/tasksets/kestrel_inversion.json)
-- Under `KMUTEX_CEILING` (`ceiling = 7`), RTA computes $B_{\text{mutex}, H} = 1,000\text{ us}$ and $R_H = 1,325.42\text{ us}$ (hardware `results/inversion.json`: mean blocking `909 us`, max `943 us`, since `H` sleeps 200 us before attempting the lock and waits only for the remaining ~800 us + overhead of `L`'s 1 ms critical section).
-- Under `KMUTEX_PLAIN`, `M` (`5,000 us`) and `comms` (`790 us`) invert `H`, pushing analytical blocking above `6,000 us` (hardware `results/inversion.json`: mean `5,173 us`, max `5,179 us`).
-
-## 6. Explicit Timing Assumptions and Limitations
-
-1. **Clock source**: 48 MHz HOCO (`KESTREL_ICLK_HZ = 48,000,000`, `startup/clock.c`). Factory HOCO accuracy ($\sim\pm 1.0\%$) scales absolute wall-clock intervals uniformly without altering cycle ratios.
-2. **Flash wait states and cache**: `MEMWAIT = 1` above 32 MHz with `FCACHEE = 1` (`startup/clock.c`); straight-line kernel code executes at ~3 CPI (`docs/LIMITATIONS.md`). Unexercised cold-cache miss sequences are not statically bounded.
-3. **No static binary WCET tool**: Neither aiT nor OTAWA was run on the ELF binary; WCET inputs are hardware-measured maxima (MBET) guarded by explicit scaling margins ($\alpha \in \{1.25, 1.5, 2.0\}$).
-4. **IRQ nesting and `PRIMASK`**: `KPRIO_TIMER = 1` preempts `KPRIO_DEVICE = 2`, `KPRIO_STORM = 3`, `KPRIO_SVC = 4`, and `KPRIO_PENDSV = 15`, except during `PRIMASK` critical sections (`kcrit_enter()`). Fault handlers (`KPRIO_FAULT = 0`) preempt all interrupts and are outside normal schedulability.
-5. **DMA / AHB bus contention**: DMAC0/1 (SCI9, 460,800 baud) and DMAC2/3 (SCI1, 1 Mbaud) share the RA4M1 AHB matrix (~146 kB/s combined peak byte rate, $< 0.3\%$ bus cycles); bus arbitration stalls are absorbed into measured `wcet_cyc`.
-6. **Hardware boundary**: On the UNO R4 WiFi, the ESP32-S3 retains physical RESET, MD, and SWD authority over the RA4M1; RTA covers software timing isolation across the UART mailbox only (`docs/LIMITATIONS.md`).
-
-## 7. Reproducing the Analysis
+Response-time analysis of the three Kestrel-RT task sets, in `tools/rta/`. The result is conditional: it says
+which deadlines hold **if** no job runs longer than 1.25 times the longest execution observed on one board, and
+if the assumed interrupt costs hold. No worst-case execution time (WCET) is known for this system, so nothing
+here is a guarantee.
 
 ```bash
-# Run RTA regression test suite (16 tests: textbook cases, IPCP, storm, Phase 1/2, sweep verification)
-python3 -m unittest discover -s tools/rta -v
-
-# Phase 1 analysis + sensitivity + hardware sweep check
-python3 tools/rta/rta_analyze.py \
-  --model tools/rta/tasksets/kestrel_phase1.json \
-  --sensitivity --storm --verify-sweep results/sweep_kestrel.json \
-  --markdown --fail-unschedulable
-
-# Phase 2 flood envelope + F12 break-line storm guard
-python3 tools/rta/rta_analyze.py \
-  --model tools/rta/tasksets/kestrel_phase2.json \
-  --sensitivity --enable-irq sci1_eri_storm_guarded \
-  --markdown --fail-unschedulable
+python3 tools/rta/rta_analyze.py show phase2        # one task set; --margin, --enable-irq
+python3 tools/rta/rta_analyze.py report             # regenerate reports/*.json and the tables below
+python3 tools/rta/rta_analyze.py check              # do the models still match the firmware source?
+python3 -m unittest discover -s tools/rta           # known answers, real scheduler, source match
 ```
+
+## 1. Equation
+
+For task i, with every quantity in CPU cycles:
+
+    w = B_i + own_i + sum over higher priority j of ceil((w + J_j) / T_j) * (C_j + S_j + (n_j + 1)(2P + V))
+          + A * (timer interrupts in w)  +  sum over device interrupts q of N_q(w) * C_q
+    R_i = J_i + w
+
+    own_i = C_i + S_i + (n_i + 1) P + n_i V
+    B_i   = (n_i + 1) * (max(V, P) + L + longest critical section that can block i)
+
+A: one timer interrupt. P: one context switch (PendSV). V: longest system call. L: largest interrupt latency.
+S, n: length and number of self-suspensions per job. The smallest solution bounds the response if it is at most
+D. This is a sufficient test: blocking, latency and overheads are taken at their maxima together.
+
+How each term follows from the kernel source:
+
+| Term | Kernel behaviour |
+|---|---|
+| Mutex blocking | `KMUTEX_CEILING` raises the holder to level `2 * ceiling + 1` at lock time. This is the immediate priority ceiling protocol, so a job is blocked by at most one critical section, before it starts. A job that sleeps can be blocked again each time it resumes. |
+| `KMUTEX_PLAIN` | No inversion control. The analysis gives no bound to any task at or below the highest user. |
+| Timer interrupts | One interrupt serves every release, and it outranks all tasks. Releases of **lower** priority tasks therefore delay higher ones, and are charged to every task. |
+| D < T | The timer is armed for the deadline and not cancelled when the job ends early: two interrupts per period. |
+| Supervisor | Runs in the timer interrupt every 5 ms and costs two interrupts, see section 2. |
+| Release jitter | Zero. Releases stay on an ideal grid; a late interrupt does not move the next release. The delay itself is in B and A. The equation supports J > 0. |
+| Equal priorities | Rejected by `kestrel_task_create()`. There is no round robin. |
+| Deadlines | Only 0 < D <= T, as the kernel enforces. A release that finds the previous job active is skipped, not queued, so no job starts with a backlog and the first job of a busy period is the worst one. |
+| Aperiodic tasks | Allowed only below every periodic task (the logger). |
+| Overload | If demand at a priority level reaches 100 % the tool reports that and gives no number. |
+
+## 2. Finding: an empty timer interrupt every 5 ms
+
+`k_alarm_isr()` starts its search for the next alarm from the old supervisor time. When the supervisor is due,
+that time has already passed, the new alarm is set in the past, and the interrupt runs a second time with
+nothing to do. The simulation in section 5 exposed it as a response above the bound. The recorded runs confirm
+it: 1.2 timer interrupts per 1 ms control job (`alarms` / control `jobs` in `results/cmp_kestrel_v2.json` and
+`results/phase2/soak_p2.json`), that is one extra per 5 ms. It costs time but breaks nothing. The analysis
+charges it. The kernel is unchanged, because a fix would invalidate the published timing measurements.
+
+## 3. Inputs
+
+| Input | Kind | Value used |
+|---|---|---|
+| Task execution C | measured high-water mark on one board | maximum over the listed result files x 1.25 |
+| A, P, V, L | measured high-water marks | maximum x 1.25, plus an assumed cost for the code outside the instrumented interval |
+| Busy-wait tasks (inversion demo) | constants in the source | as written |
+| Device interrupt rates | derived from driver constants | see `interrupts()` in `tools/rta/model.py` |
+| Device interrupt costs | **assumed, not measured** | instructions in the call chain x 3 cycles |
+
+The files behind each maximum are listed in `tools/rta/tasksets/*.json`. For Phase 2 they are the runs of the
+final images.
+
+**The factor 1.25 is a convention, not a derived bound.** Nothing shows that the true worst case lies below it.
+The growth limits in section 4 are more useful: they say how wrong an input may be before a deadline is at risk.
+
+A defensible bound would need: static analysis of the binary (path and loop bounds) with a timing model of the
+RA4M1 flash wait state and flash cache; a measured or modelled cost for every interrupt handler; cache reload
+cost after preemption and after interrupts; and input data that forces the longest path in each task.
+
+Execution times recorded by the kernel already include interrupts that hit the job, so those are partly counted
+twice. That errs on the safe side.
+
+## 4. Results
+
+Times in microseconds. "C growth limit" is the factor on the observed maximum of that task alone at which some
+deadline can first be missed, everything else staying at the modelled value.
+
+<!-- BEGIN TABLES -->
+### Phase 1 benchmark
+
+SCHEDULABLE ASSUMING every job executes for at most 1.25 x its observed maximum, kernel overheads stay below 1.25 x theirs, and interrupt costs and rates stay within the assumed ones.
+
+| Task | Prio | D | observed max C | C used | B | bound R | R/D | R, no margin | C growth limit |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| control | 7 | 1000 | 181.3 | 226.6 | 23.6 | 602.7 | 60% | 510.4 | 2.91x |
+| safety | 6 | 2000 | 49 | 61.2 | 23.6 | 716.1 | 36% | 601.8 | 13.52x |
+| sensor | 5 | 2000 | 65.1 | 81.4 | 23.6 | 867.8 | 43% | 709.4 | 10.47x |
+| comms | 3 | 10000 | 788.6 | 985.7 | 23.6 | 3345.4 | 33% | 1876.9 | 5.06x |
+| health | 2 | 100000 | 2333.8 | 2917.3 | 23.6 | 9697.8 | 10% | 6732.9 | 14.12x |
+
+All tasks together can grow to 2.13x their observed maxima before a deadline can be missed (2.77x counting critical tasks only). Assumed interrupt costs can grow 4.19x; kernel overheads 2.28x beyond the margin.
+
+With `host_rx_error` at its maximum rate, tasks not shown to meet their deadline: none (with margin); none (without).
+
+### Phase 2 with the ESP32-S3 link
+
+SCHEDULABLE ASSUMING every job executes for at most 1.25 x its observed maximum, kernel overheads stay below 1.25 x theirs, and interrupt costs and rates stay within the assumed ones.
+
+| Task | Prio | D | observed max C | C used | B | bound R | R/D | R, no margin | C growth limit |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| control | 7 | 1000 | 237.4 | 296.7 | 47.2 | 821.4 | 82% | 678.9 | 1.33x |
+| safety | 6 | 2000 | 56.9 | 71.1 | 47.2 | 978 | 49% | 815.2 | 1.94x |
+| sensor | 5 | 2000 | 55.4 | 69.2 | 47.2 | 1589.1 | 79% | 941.7 | 1.96x |
+| link | 4 | 5000 | 327.9 | 409.9 | 47.2 | 2947.4 | 59% | 1717.1 | 1.55x |
+| comms | 3 | 10000 | 1102 | 1377.5 | 47.2 | 9496.2 | 95% | 4703.1 | 1.43x |
+| health | 2 | 100000 | 2819.5 | 3524.4 | 47.2 | 69699.7 | 70% | 16970.9 | 1.95x |
+
+All tasks together can grow to 1.29x their observed maxima before a deadline can be missed (1.90x counting critical tasks only). Assumed interrupt costs can grow 1.25x; kernel overheads 1.07x beyond the margin.
+
+With `host_rx_error` at its maximum rate, tasks not shown to meet their deadline: control, sensor, link, comms, health (with margin); comms, health (without).
+
+With `link_rx_error` at its maximum rate, tasks not shown to meet their deadline: control, safety, sensor, link, comms, health (with margin); control, sensor (without).
+
+### Priority-inversion demo, ceiling protocol
+
+SCHEDULABLE ASSUMING every job executes for at most 1.25 x its observed maximum, kernel overheads stay below 1.25 x theirs, and interrupt costs and rates stay within the assumed ones.
+
+| Task | Prio | D | observed max C | C used | B | bound R | R/D | R, no margin | C growth limit |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| H | 7 | 20000 | - | 71.7 | 2119.4 | 2963 | 15% | 2868.4 | 18.22x |
+| M | 5 | 20000 | - | 5005 | 2119.4 | 8714.6 | 44% | 8571.2 | 1.25x |
+| comms | 3 | 10000 | 788.6 | 985.7 | 1059.7 | 8711 | 87% | 8367.7 | 2.81x |
+| L | 2 | 20000 | - | 1036.1 | 23.6 | 8763.2 | 44% | 8410.1 | 2.19x |
+
+All tasks together can grow to 1.21x their observed maxima before a deadline can be missed. Assumed interrupt costs can grow 3.50x; kernel overheads 2.83x beyond the margin.
+
+With `host_rx_error` at its maximum rate, tasks not shown to meet their deadline: comms (with margin); comms (without).
+<!-- END TABLES -->
+
+A task that is not shown to meet its deadline is not shown to miss it either. The recorded break-line fault run
+(`results/p2_FF12.json`) had no misses. The bound for that case is large because the storm guard counts errors
+per 5 ms link job, so two bursts of 32 can meet around one service instant, and because the cost of the error
+handler is an estimate. The host UART has no storm guard at all.
+
+`LINK_BUDGET_TICKS` (300 us) in `link/link_task.h` is not used by any code. Only the receive part is limited, to
+200 us, so the 300 us in the Phase 2 documents describes the design, not an enforced limit.
+
+## 5. Checks
+
+**Known answers.** Published examples (Burns and Wellings; Lehoczky, Sha and Ding; Audsley) and hand-worked cases
+with jitter and blocking.
+
+**Against the real scheduler.** `tests/kernel_sim.c` compiles `sched.c`, `mutex.c`, `task.c`, `timebase.c` and
+`supervisor.c` for the PC and runs them on a simulated counter, interrupt controller and task bodies. Time is
+simulated: this checks the logic, not the speed, of the kernel. The system-call dispatcher and the context
+switch are ARM code and are imitated. On each run of the test suite (seed 20261221):
+
+- 4,000 random independent task sets without overhead: the largest response equals the bound whenever the
+  higher-priority tasks are schedulable.
+- 4,000 random sets with release offsets, D < T, ceiling mutexes, self-suspension, device interrupts, kernel
+  costs and counter wraps: no response above its bound.
+- Leaving out the mutex, interrupt, deadline-alarm or second supervisor term makes responses exceed the bound,
+  so the comparison can detect a missing term.
+
+**Against recorded runs.** Bounds computed from each run's own maxima, without margin, compared with the largest
+response the kernel recorded in that run:
+
+<!-- BEGIN HARDWARE -->
+Runs compared: 58 (300 task and run pairs with a bound, 28 without). Responses above the bound: 0.
+Largest observed response divided by its bound: control 0.67, safety 0.62, sensor 0.56, comms 0.70, health 0.66, link 0.49.
+
+Overload sweep: tasks predicted to meet their deadline that missed: 0; responses above the bound: 0.
+
+| Work scale | predicted to meet deadline | missed on the board |
+|---:|---|---|
+| 1 | all | none |
+| 2 | all | none |
+| 3 | all | none |
+| 4 | control, safety | none |
+| 4.5 | none | none |
+| 5 | none | none |
+| 5.25 | none | comms, health |
+| 5.5 | tasks starved, no maxima recorded | |
+| 5.75 | tasks starved, no maxima recorded | |
+| 6 | tasks starved, no maxima recorded | |
+| 6.5 | tasks starved, no maxima recorded | |
+<!-- END HARDWARE -->
+
+The test is conservative around the limit: at scales 4 to 5 it does not vouch for tasks that did meet their
+deadlines. Runs with the interrupt storm generator are left out, since its cost is not in the model.
+
+**Against the source.** `check` re-reads task tables, constants, mutexes, interrupt routing and result files, and
+compares a hash of each source file the equation depends on. A change fails the tests until someone reviews the
+model and runs `sync`.
+
+## 6. Not covered
+
+One board. No WCET. Interrupt costs unmeasured. Masked sections in drivers and telemetry are covered only through
+the largest interrupt latency observed. Host commands that run diagnostics with interrupts masked (0x30, 0x31)
+and fault injection are outside the model. `host/sched_analysis.py`, used for the published sweep, charges timer
+interrupts only to the task released and is superseded by this tool for analysis.

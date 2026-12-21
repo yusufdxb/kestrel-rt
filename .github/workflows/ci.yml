@@ -26,16 +26,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Run RTA unit & regression tests
+      - name: Response-time analysis tests (known answers, real scheduler, source match)
         run: python3 -m unittest discover -s tools/rta -v
-      - name: Verify Phase 1, Phase 2, and F12 storm-guard RTA gates
+      - name: Task models match the source, committed reports are current
         run: |
-          python3 tools/rta/rta_analyze.py --model tools/rta/tasksets/kestrel_phase1.json --sensitivity --verify-sweep results/sweep_kestrel.json --markdown --fail-unschedulable
-          python3 tools/rta/rta_analyze.py --model tools/rta/tasksets/kestrel_phase2.json --sensitivity --markdown --fail-unschedulable
-          python3 tools/rta/rta_analyze.py --model tools/rta/tasksets/kestrel_phase2.json --enable-irq sci1_eri_storm_guarded --markdown --fail-unschedulable
-          python3 tools/rta/rta_analyze.py --model tools/rta/tasksets/kestrel_inversion.json --markdown --fail-unschedulable
-      - name: Run external timing validation tests
+          python3 tools/rta/rta_analyze.py check
+          python3 tools/rta/rta_analyze.py report --check
+      - name: External timing tool tests (synthetic captures)
         run: python3 -m unittest discover -s tools/timing_validation -v
+      - name: Mutation check of the kernel tests
+        run: make mutation-test
 
   lint-and-firmware:
     name: Static Analysis & ARM Cortex-M4F Firmware Build
@@ -61,3 +61,5 @@ jobs:
         run: TOOLCHAIN=arm-none-eabi- make APP=phase2
       - name: Build priority-inversion demo firmware + image gate
         run: TOOLCHAIN=arm-none-eabi- make APP=inversion
+      - name: Build benchmark firmware with timing pins
+        run: TOOLCHAIN=arm-none-eabi- make APP=benchmark VARIANT=_pins EXTRA_CFLAGS=-DKESTREL_TIMING_PINS=1
