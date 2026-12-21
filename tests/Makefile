@@ -31,6 +31,10 @@ $(addprefix $(BUILD)/,$(KERNEL_TESTS) kernel_sim): $(BUILD)/%: %.c $(KERNEL_SRC)
 	@mkdir -p $(BUILD)
 	$(CC) -Ihost_stubs $(CFLAGS) $(SAN) -no-pie $< $(SRC) host_stubs/host_hw.c -o $@
 
+# The same simulator with the experimental single-alarm change compiled in.
+$(BUILD)/kernel_sim_single_alarm: kernel_sim.c $(KERNEL_SRC) $(HOST_HW)
+	$(CC) -DKESTREL_EXP_SINGLE_ALARM -Ihost_stubs $(CFLAGS) $(SAN) -no-pie $< $(KERNEL_SRC) host_stubs/host_hw.c -o $@
+
 $(BUILD)/%: %.c $(PORTABLE) test_util.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) $(SAN) $< $(PORTABLE) -o $@ -lpthread

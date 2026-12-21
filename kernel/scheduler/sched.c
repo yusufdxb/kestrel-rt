@@ -274,6 +274,14 @@ void k_alarm_isr(void)
         /* One pass: process due tasks and compute the next alarm. Tasks whose cached next_event is
          * in the future cost one 64-bit compare. */
         uint64_t next = g_k.next_supervisor;
+#ifdef KESTREL_EXP_SINGLE_ALARM
+        /* Experimental, not run on hardware (docs/EMPTY_TIMER_INTERRUPT.md). A supervisor time that
+         * is already due must not be a candidate for the next alarm: it lies in the past, so the
+         * alarm would be pended at once. The supervisor branch below supplies the new time. */
+        if (now >= next) {
+            next = KNO_TIME;
+        }
+#endif
         for (uint32_t i = 0; i < g_k.ntasks; i++) {
             ktcb_t *t = &g_k.tcb[i];
             if (now >= t->next_event) {

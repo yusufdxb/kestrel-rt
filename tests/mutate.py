@@ -13,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SCHED, MUTEX = "kernel/scheduler/sched.c", "kernel/ipc/mutex.c"
 TIME, SUP = "kernel/time/timebase.c", "kernel/watchdog/supervisor.c"
+SINGLE = "single_alarm"  # tools/rta: the experimental build
 RTA = "rta"  # tools/rta: real scheduler against the analysis
 
 MUTATIONS = [
@@ -27,6 +28,7 @@ MUTATIONS = [
     (MUTEX, "k_set_level(t, back);", "k_set_level(t, t->base_level);", "test_mutex_ipcp"),
     (MUTEX, "for (int32_t lvl = (int32_t)KNUM_LEVELS - 1; lvl >= 0; lvl--)",
      "for (int32_t lvl = 0; lvl < (int32_t)KNUM_LEVELS; lvl++)", "test_mutex_ipcp"),
+    (MUTEX, " && w->wait_obj == m", "", "test_mutex_ipcp"),
     (SCHED, "g_k.level_owner[t->level] = 0; /* leaving a ceiling level */", ";", "test_mutex_ipcp"),
     (SCHED, "return 31u - __CLZ(g_k.ready_levels);", "return (uint32_t)__builtin_ctz(g_k.ready_levels);",
      RTA),
@@ -49,12 +51,20 @@ MUTATIONS = [
     ("safety/stack/stack.c", "base[KSTACK_GUARD_WORDS] = KSTACK_CANARY;", ";", "test_supervisor_stack"),
     ("kernel/task/task.c", "cfg->deadline_us > cfg->period_us", "0", "test_task_create"),
     ("kernel/task/task.c", "g_k.level_owner[2u * cfg->priority] != 0", "0", "test_task_create"),
+    # wrong versions of the experimental fix
+    (SCHED, "if (now >= next) {\n            next = KNO_TIME;\n        }", "next = KNO_TIME;", SINGLE),
+    (SCHED, "if (now >= next) {", "if (now > next) {", SINGLE),
+    (SCHED, "if (now >= next) {\n            next = KNO_TIME;", "if (now >= next) {\n            next = now + 1000u;",
+     SINGLE),
     ("link/xlink.c", "if (!take_token(r, now_ms)) {", "(void)take_token(r, now_ms);\n    if (0) {", "test_xlink_stress"),
 ]
 
 
 def run(tree: Path, test: str) -> bool:
     """True if the test passes."""
+    if test == SINGLE:
+        cmd = [sys.executable, "-m", "unittest", "tools.rta.test_rta.SingleAlarmBuild"]
+        return subprocess.run(cmd, cwd=tree, capture_output=True).returncode == 0
     if test == RTA:
         cmd = [sys.executable, "-m", "unittest", "tools.rta.test_rta.RealScheduler"]
         return subprocess.run(cmd, cwd=tree, capture_output=True).returncode == 0

@@ -7,12 +7,19 @@
  * sleep). kernel/syscall.c and context_switch.S are ARM only; do_svc() mirrors the dispatcher.
  *
  * Input (stdin, whitespace separated), repeated until EOF:
- *   ntasks nmutex nirq alarm pendsv svc horizon_us counter_preload
+ *   ntasks nmutex nirq alarm pendsv svc horizon_us counter_preload read_step latency
+ *   (read_step: cycles that pass at every timer register access inside kernel code;
+ *   latency: extra delay before a timer interrupt that arrives while the CPU is idle is taken)
  *   mutex: protocol ceiling
- *   irq:   cost period offset (cycles)
- *   task:  prio period_us deadline_us offset_us nseg, then nseg of: R cycles | L m | U m | S us
- * Output per set: one line per task "max_response misses overruns jobs grid", where grid is the
- * distance of the next release from the ideal grid (0 unless releases drift). */
+ *   irq:   cost spacing offset jitter burst window window_jitter (cycles)
+ *          every other arrival is late by the jitter; with burst > 0, arrivals stop after that
+ *          many until the next reset, one per window, every other one late by window_jitter
+ *   task:  prio period_us deadline_us offset_cycles nseg, then nseg of: R cycles | L m | U m | S us
+ * | X us (sleep in every other job only) Output per set: one line per task "max_response misses
+ * overruns jobs grid", where grid is the distance of the next release from the ideal grid (0 unless
+ * releases drift); then "alarms empty supervisor_ticks", where empty counts timer interrupts with
+ * nothing due. Aborts if an event is ever left without a timer interrupt armed or pending for it.
+ */
 #include "arch/armv7m/cpu.h"
 #include "drivers/icu/icu.h"
 #include "drivers/wdt/wdt.h"
@@ -29,12 +36,12 @@ int32_t k_mutex_lock(ktcb_t *t, uint32_t *frame, kmutex_t *m);
 int32_t k_mutex_unlock(ktcb_t *t, kmutex_t *m);
 
 /* ---- simulated hardware ---- */
-#define MAX_SEG 32
+#define MAX_SEG 64
 #define MAX_IRQ 8
 typedef struct {
     uint32_t cost;
-    uint64_t period, next;
-    uint32_t pending;
+    uint64_t period, next, grid, reset, window, window_jitter, jitter;
+    uint32_t pending, burst, count, n_arrival, n_reset;
 } dev_t;
 typedef struct {
     char op;
@@ -42,7 +49,7 @@ typedef struct {
 } seg_t;
 typedef struct {
     seg_t seg[MAX_SEG];
-    uint32_t nseg, pc, left;
+    uint32_t nseg, pc, left, jobs;
     uint32_t frame[8];
 } prog_t;
 
@@ -51,6 +58,8 @@ static bool s_cmp_pending, s_ovf_pending;
 static kestrel_isr_t s_cmp_isr, s_ovf_isr;
 static dev_t s_dev[MAX_IRQ];
 static uint32_t s_ndev, s_nt, s_nm, s_svc;
+static uint32_t s_offset[KESTREL_MAX_TASKS], s_latency;
+static uint32_t s_read_step, s_empty, s_ticks;
 static prog_t s_prog[KESTREL_MAX_TASKS];
 static kmutex_t s_mtx[8];
 static jmp_buf s_started;
@@ -107,6 +116,25 @@ static uint64_t next_hw_event(void)
     }
     return t;
 }
+static void next_arrival(dev_t *d)
+{
+    d->count++;
+    d->grid += d->period;
+    d->n_arrival++;
+    d->next = d->grid + ((d->n_arrival & 1u) == 0u ? d->jitter : 0u);
+    if (d->burst == 0u) {
+        return;
+    }
+    while (d->reset <= d->next || d->count >= d->burst) {
+        if (d->reset > d->next) { /* silent until the counter is cleared */
+            d->next = d->grid = d->reset;
+        }
+        d->count = 0u;
+        d->n_reset++;
+        d->reset += d->window + ((d->n_reset & 1u) != 0u ? d->window_jitter : 0u) -
+                    ((d->n_reset & 1u) == 0u ? d->window_jitter : 0u);
+    }
+}
 /* Let time pass, latching every interrupt request that occurs on the way. */
 static void advance(uint64_t dt)
 {
@@ -125,8 +153,43 @@ static void advance(uint64_t dt)
         for (uint32_t i = 0; i < s_ndev; i++) {
             if (s_dev[i].next == s_now) {
                 s_dev[i].pending++;
-                s_dev[i].next += s_dev[i].period;
+                next_arrival(&s_dev[i]);
             }
+        }
+    }
+}
+
+static void time_passes_on_read(void)
+{
+    advance(s_read_step);
+}
+
+/* Earliest thing the timer interrupt has to do, from the task state itself, not from the cached
+ * next_event values under test. */
+static uint64_t earliest_event(void)
+{
+    uint64_t e = g_k.next_supervisor;
+    for (uint32_t i = 0; i < s_nt; i++) {
+        const ktcb_t *t = &g_k.tcb[i];
+        e = t->next_release < e ? t->next_release : e;
+        if (t->job_active && !t->deadline_flagged && t->abs_deadline < e) {
+            e = t->abs_deadline;
+        }
+        if (t->state == KS_BLOCKED && t->wake_at < e) {
+            e = t->wake_at;
+        }
+    }
+    return e;
+}
+static void check_nothing_lost(void)
+{
+    if (!s_cmp_pending && next_compare() > earliest_event()) {
+        die("lost event: no timer interrupt armed or pending for it");
+    }
+    for (uint32_t i = 0; i < s_nt; i++) {
+        const ktcb_t *t = &g_k.tcb[i];
+        if (t->releases + t->overruns != (t->next_release - g_k.t0 - s_offset[i]) / t->period) {
+            die("a release is neither started nor counted as an overrun");
         }
     }
 }
@@ -196,6 +259,9 @@ static void run_task(void)
     uint64_t room = next_hw_event() - s_now;
     if (t->id == KIDLE_ID) {
         advance(room);
+        if (s_cmp_pending) {
+            advance(s_latency);
+        }
         return;
     }
     prog_t *p = &s_prog[t->id];
@@ -213,8 +279,15 @@ static void run_task(void)
         p->pc++;
     } else {
         p->pc = 0u;
+        p->jobs++;
     }
     load_segment(p);
+    if (op == 'X') {
+        if ((p->jobs & 1u) != 0u) {
+            return;
+        }
+        op = 'S';
+    }
     if (op != 'R') {
         do_svc(t, p, op, arg);
     }
@@ -246,6 +319,9 @@ static bool run_set(void)
     uint32_t alarm = rd(), pendsv = rd();
     s_svc = rd();
     uint32_t horizon_us = rd(), preload = rd();
+    s_read_step = rd();
+    s_latency = rd();
+    s_empty = s_ticks = 0u;
     if (s_nt > KESTREL_MAX_TASKS || s_nm > 8u || s_ndev > MAX_IRQ) {
         die("set too large");
     }
@@ -263,6 +339,11 @@ static bool run_set(void)
         s_dev[i].cost = rd();
         s_dev[i].period = rd();
         dev_off[i] = rd();
+        s_dev[i].jitter = rd();
+        s_dev[i].burst = rd();
+        s_dev[i].window = rd();
+        s_dev[i].window_jitter = rd();
+        s_dev[i].count = s_dev[i].n_arrival = s_dev[i].n_reset = 0u;
         s_dev[i].pending = 0u;
         s_dev[i].next = UINT64_MAX;
     }
@@ -271,11 +352,10 @@ static bool run_set(void)
     s_now = preload;
 
     static kestrel_task_cfg_t cfg[KESTREL_MAX_TASKS];
-    uint32_t offset[KESTREL_MAX_TASKS];
     for (uint32_t i = 0; i < s_nt; i++) {
         uint8_t prio = (uint8_t)rd();
         uint32_t period = rd(), deadline = rd();
-        offset[i] = rd();
+        s_offset[i] = rd();
         prog_t *p = &s_prog[i];
         p->nseg = rd();
         if (p->nseg > MAX_SEG) {
@@ -299,14 +379,19 @@ static bool run_set(void)
     }
     host_scb.ICSR = SCB_ICSR_PENDSVSET_Msk; /* k_start_first pends the first switch */
     for (uint32_t i = 0; i < s_nt; i++) {
-        g_k.tcb[i].next_release += kt_us_to_ticks(offset[i]); /* kernel default: all at t0 */
+        g_k.tcb[i].next_release += s_offset[i]; /* kernel default: all at t0 */
     }
     k_recompute_alarm(kt_now());
     for (uint32_t i = 0; i < s_ndev; i++) {
-        s_dev[i].next = g_k.t0 + dev_off[i];
+        s_dev[i].grid = g_k.t0 + dev_off[i];
+        s_dev[i].next = s_dev[i].grid + s_dev[i].jitter;
+        /* the first burst ends just as the counter is cleared, so that two can meet */
+        s_dev[i].reset = s_dev[i].grid + s_dev[i].burst * s_dev[i].period;
     }
+    hw_read_hook = s_read_step != 0u ? time_passes_on_read : 0;
     uint64_t end = g_k.t0 + kt_us_to_ticks(horizon_us);
     while (s_now < end) {
+        check_nothing_lost();
         uint32_t d = 0u;
         while (d < s_ndev && s_dev[d].pending == 0u) {
             d++;
@@ -316,7 +401,14 @@ static bool run_set(void)
             s_ovf_isr();
         } else if (s_cmp_pending) {
             s_cmp_pending = false;
+            uint64_t due = earliest_event(), tick = g_k.next_supervisor;
+            uint64_t entry = s_now;
             s_cmp_isr();
+            if (earliest_event() <= entry) {
+                die("the timer interrupt left a due event unhandled");
+            }
+            s_empty += due > entry && due == earliest_event();
+            s_ticks += tick != g_k.next_supervisor;
             advance(alarm);
         } else if (d < s_ndev) {
             s_dev[d].pending--;
@@ -331,10 +423,11 @@ static bool run_set(void)
     }
     for (uint32_t i = 0; i < s_nt; i++) {
         const ktcb_t *t = &g_k.tcb[i];
-        uint64_t since = t->next_release - g_k.t0 - kt_us_to_ticks(offset[i]);
+        uint64_t since = t->next_release - g_k.t0 - s_offset[i];
         printf("%u %u %u %u %u\n", t->max_response, t->deadline_misses, t->overruns, t->jobs,
                (uint32_t)(since % t->period));
     }
+    printf("%u %u %u\n", g_k.alarm_count, s_empty, s_ticks);
     fflush(stdout);
     return true;
 }

@@ -154,6 +154,29 @@ static void test_plain_mutex_priority_handoff_and_inversion(void)
     CHECK(k_mutex_unlock(t_m2, &m) == KE_PERM);
 }
 
+/* Waiters of another mutex are not candidates, however high their priority. */
+static void test_plain_handoff_ignores_other_mutexes(void)
+{
+    reset_kernel();
+    init_task(0u, 7u);
+    init_task(1u, 4u);
+    init_task(2u, 2u);
+    ktcb_t *hi = &g_k.tcb[0], *mid = &g_k.tcb[1], *lo = &g_k.tcb[2];
+    kmutex_t a = {KMUTEX_PLAIN, 0u, 0u, 0u, 0u}, b = {KMUTEX_PLAIN, 0u, 0u, 0u, 0u};
+    uint32_t f_hi[8] = {99u}, f_mid[8] = {99u}, f_lo[8] = {99u};
+    CHECK(k_mutex_lock(lo, f_lo, &a) == KOK);
+    CHECK(k_mutex_lock(lo, f_lo, &b) == KOK);
+    CHECK(k_mutex_lock(hi, f_hi, &b) == KOK);
+    CHECK(k_mutex_lock(mid, f_mid, &a) == KOK);
+    CHECK(k_mutex_unlock(lo, &a) == KOK);
+    CHECK(a.owner == 2u && mid->state == KS_READY);
+    CHECK(hi->state == KS_BLOCKED && f_hi[0] == 99u && b.owner == 3u);
+    CHECK(k_mutex_unlock(lo, &b) == KOK);
+    CHECK(b.owner == 1u && hi->state == KS_READY);
+    CHECK(k_mutex_unlock(mid, &a) == KOK);
+    CHECK(a.owner == 0u); /* nobody waits for a: free, although others exist */
+}
+
 static void test_randomized_contention_stress(void)
 {
     reset_kernel();
@@ -283,6 +306,7 @@ int main(void)
     test_randomized_ceiling_stress();
     test_ipcp_ceiling_elevation_and_nesting();
     test_plain_mutex_priority_handoff_and_inversion();
+    test_plain_handoff_ignores_other_mutexes();
     test_randomized_contention_stress();
     DONE();
     return 0;

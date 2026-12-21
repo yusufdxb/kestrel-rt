@@ -42,6 +42,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Install ARM toolchain, cppcheck, clang-format-14, pyelftools
         run: |
           sudo apt-get update
@@ -61,5 +63,5 @@ jobs:
         run: TOOLCHAIN=arm-none-eabi- make APP=phase2
       - name: Build priority-inversion demo firmware + image gate
         run: TOOLCHAIN=arm-none-eabi- make APP=inversion
-      - name: Build benchmark firmware with timing pins
-        run: TOOLCHAIN=arm-none-eabi- make APP=benchmark VARIANT=_pins EXTRA_CFLAGS=-DKESTREL_TIMING_PINS=1
+      - name: Default images are byte-identical to the validated release; opt-in builds compile
+        run: TOOLCHAIN=arm-none-eabi- scripts/compare_images.sh phase2-go-v1.0
