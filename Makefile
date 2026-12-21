@@ -1,6 +1,7 @@
 # Kestrel-RT build. GNU make, no IDE. `make help` lists targets.
 #   make APP=benchmark            firmware image build/<app>/kestrel.{elf,bin,map,lst}
 #   make host-test                portable components under ASan/UBSan
+#   make mutation-test         break the kernel source and require the tests to notice
 #   make lint                     cppcheck + clang-format check
 #   make flash APP=benchmark      upload through the proven SWD-assisted bossac path
 TOOLCHAIN ?= $(HOME)/.local/opt/arm-gnu-toolchain-13.3.rel1-x86_64-arm-none-eabi/bin/arm-none-eabi-
@@ -36,7 +37,7 @@ endif
 
 OBJS := $(addprefix $(BUILD)/,$(KERNEL_SRC:.c=.o) $(KERNEL_ASM:.S=.o) $(APP_SRC:.c=.o))
 
-.PHONY: all fw bin size disasm flash host-test lint format clean help stack-report
+.PHONY: all fw bin size disasm flash host-test lint format clean help mutation-test stack-report
 all: fw
 fw: $(ELF) $(BUILD)/kestrel.bin $(BUILD)/kestrel.lst size
 
@@ -81,6 +82,9 @@ flash: fw
 
 host-test:
 	$(MAKE) -C tests
+
+mutation-test:
+	python3 tests/mutate.py
 
 lint:
 	scripts/lint.sh

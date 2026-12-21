@@ -1,39 +1,9 @@
-/* Boundary and wraparound stress tests for tickless compare arithmetic, 64-bit timebase
- * extension, and seqlock mailbox wraparound. */
+/* Wraparound of the 64-bit timebase extension and of the mailbox sequence number. */
 #include "kernel/ipc/mailbox.h"
 #include "kernel/time/timebase.h"
 #include "test_util.h"
 
 #include <stdint.h>
-
-/* Exact tickless alarm lead/miss classification used in kernel/time/timebase.c:kt_alarm_set_from
- */
-static bool alarm_missed_check(uint32_t target, uint32_t after)
-{
-    return (int32_t)(target - after) <= 0;
-}
-
-static void test_tickless_compare_wrap_boundaries(void)
-{
-    /* Across 0x7FFFFFFF -> 0x80000000 and 0xFFFFFFFF -> 0x00000000 */
-    const uint32_t anchors[] = {
-        0x00000000u, 0x00000050u, 0x7FFFFF80u, 0x80000000u, 0xFFFFFF80u, 0xFFFFFFFFu,
-    };
-    for (size_t i = 0; i < sizeof(anchors) / sizeof(anchors[0]); i++) {
-        uint32_t now = anchors[i];
-        /* Targets strictly ahead by 1..100000 ticks are NOT missed */
-        for (uint32_t lead = 1u; lead <= 1024u; lead *= 2u) {
-            CHECK(!alarm_missed_check(now + lead, now));
-        }
-        /* Target equal to now or strictly behind by 1..1024 ticks IS missed */
-        CHECK(alarm_missed_check(now, now));
-        for (uint32_t late = 1u; late <= 1024u; late *= 2u) {
-            CHECK(alarm_missed_check(now - late, now));
-        }
-    }
-    /* Maximum safe forward horizon (0x7FFFFFFF ticks = 44.74 s) is NOT missed */
-    CHECK(!alarm_missed_check(0xFFFFFF00u + 0x7FFFFFFFu, 0xFFFFFF00u));
-}
 
 static void test_timebase_multi_rollover_monotonicity(void)
 {
@@ -89,7 +59,6 @@ static void test_mailbox_seqlock_wrap_and_stress(void)
 
 int main(void)
 {
-    test_tickless_compare_wrap_boundaries();
     test_timebase_multi_rollover_monotonicity();
     test_mailbox_seqlock_wrap_and_stress();
     DONE();

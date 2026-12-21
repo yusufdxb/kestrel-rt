@@ -1,4 +1,5 @@
-/* Host fault-injection and stress tests for kernel/ipc/mutex.c (IPCP ceiling vs plain mutex). */
+/* kernel/ipc/mutex.c with the real scheduler primitives of kernel/scheduler/sched.c. */
+#include "arch/armv7m/cpu.h"
 #include "kernel/kernel_priv.h"
 #include "test_util.h"
 #include "trace/trace.h"
@@ -9,10 +10,6 @@
 int32_t k_mutex_lock(ktcb_t *t, uint32_t *frame, kmutex_t *m);
 int32_t k_mutex_unlock(ktcb_t *t, kmutex_t *m);
 
-/* Minimal kernel state and scheduler hooks consumed by kernel/ipc/mutex.c */
-kernel_t g_k;
-uint32_t g_trace_mask;
-static uint32_t s_resched_calls;
 static uint32_t s_trace_mutex_events;
 
 void trace_emit_slow(uint8_t type, uint8_t id, uint16_t data)
@@ -22,53 +19,6 @@ void trace_emit_slow(uint8_t type, uint8_t id, uint16_t data)
     if (type == TE_MUTEX) {
         s_trace_mutex_events++;
     }
-}
-
-void k_make_ready(ktcb_t *t)
-{
-    t->state = KS_READY;
-    t->wait = KW_NONE;
-    t->wake_at = KNO_TIME;
-    g_k.ready_levels |= 1u << t->level;
-}
-
-void k_wake(ktcb_t *t, uint32_t result)
-{
-    t->wait_result = result;
-    if (t->wait_frame != 0) {
-        t->wait_frame[0] = result;
-        t->wait_frame = 0;
-    }
-    t->wait_obj = 0;
-    k_make_ready(t);
-}
-
-void k_block(ktcb_t *t, kwait_t why)
-{
-    t->state = KS_BLOCKED;
-    t->wait = (uint8_t)why;
-    g_k.ready_levels &= ~(1u << t->level);
-}
-
-void k_set_level(ktcb_t *t, uint8_t level)
-{
-    bool ready = (g_k.ready_levels & (1u << t->level)) != 0u && t->state == KS_READY;
-    if (ready) {
-        g_k.ready_levels &= ~(1u << t->level);
-    }
-    if (t->level != t->base_level) {
-        g_k.level_owner[t->level] = 0;
-    }
-    t->level = level;
-    g_k.level_owner[level] = t;
-    if (ready) {
-        g_k.ready_levels |= 1u << level;
-    }
-}
-
-void k_reschedule(void)
-{
-    s_resched_calls++;
 }
 
 static uint32_t highest_ready_level(void)
@@ -89,9 +39,11 @@ static void init_task(uint8_t id, uint8_t prio)
 
 static void reset_kernel(void)
 {
+    host_hw_init();
     memset(&g_k, 0, sizeof(g_k));
+    g_k.started = true;
+    g_k.current = &g_k.tcb[KIDLE_ID];
     g_trace_mask = 1u << TE_MUTEX;
-    s_resched_calls = 0u;
     s_trace_mutex_events = 0u;
 }
 
@@ -242,8 +194,93 @@ static void test_randomized_contention_stress(void)
     }
 }
 
+static bool pendsv_taken(void)
+{
+    bool p = (host_scb.ICSR & SCB_ICSR_PENDSVSET_Msk) != 0u;
+    host_scb.ICSR = 0u;
+    return p;
+}
+
+/* A task that became ready while the ceiling was held must run as soon as it is released. */
+static void test_unlock_requests_the_switch(void)
+{
+    reset_kernel();
+    init_task(0u, 6u);
+    init_task(1u, 2u);
+    ktcb_t *hi = &g_k.tcb[0], *lo = &g_k.tcb[1];
+    kmutex_t m = {KMUTEX_CEILING, 6u, 0u, 0u, 0u};
+    uint32_t frame[8] = {0};
+    k_block(hi, KW_SLEEP);
+    g_k.current = lo;
+    CHECK(k_mutex_lock(lo, frame, &m) == KOK);
+    CHECK(!pendsv_taken());
+    k_wake(hi, 0u);
+    k_reschedule();
+    CHECK(!pendsv_taken()); /* held at level 13, above the woken task's 12 */
+    CHECK(k_mutex_unlock(lo, &m) == KOK);
+    CHECK(pendsv_taken());
+    CHECK(highest_ready_level() == 12u);
+}
+
+/* Random nested ceiling locking by the highest ready task, with random wake-ups. */
+static void test_randomized_ceiling_stress(void)
+{
+    reset_kernel();
+    for (uint8_t i = 0u; i < 6u; i++) {
+        init_task(i, (uint8_t)(i + 1u));
+    }
+    kmutex_t ms[3] = {{KMUTEX_CEILING, 3u, 0u, 0u, 0u},
+                      {KMUTEX_CEILING, 5u, 0u, 0u, 0u},
+                      {KMUTEX_CEILING, 6u, 0u, 0u, 0u}};
+    kmutex_t *held[6][4];
+    uint32_t depth[6] = {0};
+    uint32_t frame[8] = {0};
+    unsigned seed = 0x9E3779B9u;
+    uint32_t locks = 0u;
+    for (uint32_t step = 0u; step < 20000u; step++) {
+        if (g_k.ready_levels == 0u || (xs32(&seed) & 3u) == 0u) {
+            ktcb_t *w = &g_k.tcb[xs32(&seed) % 6u];
+            if (w->state == KS_BLOCKED) {
+                k_wake(w, 0u);
+            }
+            continue;
+        }
+        ktcb_t *t = g_k.level_owner[highest_ready_level()];
+        CHECK(t != 0 && t->state == KS_READY);
+        uint32_t id = t->id;
+        uint32_t pick = xs32(&seed) % 4u;
+        if (pick < 3u && depth[id] < 4u && t->base_level / 2u <= ms[pick].ceiling) {
+            bool own = ms[pick].owner == id + 1u;
+            /* the ceiling property: whoever runs never finds a mutex held by another task */
+            CHECK(own || ms[pick].owner == 0u);
+            int32_t rc = k_mutex_lock(t, frame, &ms[pick]);
+            CHECK(rc == (own ? KE_PERM : KOK));
+            if (!own) {
+                held[id][depth[id]++] = &ms[pick];
+                locks++;
+            }
+        } else if (depth[id] != 0u) {
+            CHECK(k_mutex_unlock(t, held[id][--depth[id]]) == KOK);
+        } else {
+            k_block(t, KW_SLEEP);
+        }
+        for (uint32_t i = 0u; i < 6u; i++) {
+            const ktcb_t *u = &g_k.tcb[i];
+            uint32_t want = u->base_level;
+            for (uint32_t d = 0u; d < depth[i]; d++) {
+                uint32_t lvl = 2u * held[i][d]->ceiling + 1u;
+                want = lvl > want ? lvl : want;
+            }
+            CHECK(u->level == want && g_k.level_owner[want] == u);
+        }
+    }
+    CHECK(locks > 1000u);
+}
+
 int main(void)
 {
+    test_unlock_requests_the_switch();
+    test_randomized_ceiling_stress();
     test_ipcp_ceiling_elevation_and_nesting();
     test_plain_mutex_priority_handoff_and_inversion();
     test_randomized_contention_stress();
