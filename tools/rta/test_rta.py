@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 import sys
+import tempfile
 import types
 import unittest
 from dataclasses import replace
@@ -378,6 +379,33 @@ class Reporting(unittest.TestCase):
         m = model.load("phase1")
         m["spec"]["exec_results"].remove("results/tx_stall_kestrel.json")
         self.assertTrue(any("tx_stall" in d for d in model.check(m)))
+
+    def test_maxima_are_found_in_every_layout(self):
+        """Status frames, second readings and per-step sweeps all have to be accounted for."""
+        for name, group, path in (("phase1", "overload sweep", "sweep_kestrel_swd.json"),
+                                  ("phase1", "overload sweep", "sweep_kestrel.json")):
+            m = model.load(name)
+            for g in m["spec"]["excluded_runs"]:
+                if g["group"] == group:
+                    g["pattern"] = r"results/sweep_kestrel_x(?!1\.json).*\.json"
+            self.assertTrue(any(path in d for d in model.check(m)), path)
+        m = model.load("phase2")
+        m["spec"]["exec_results"].remove("results/phase2/F4.json")
+        self.assertTrue(any("phase2/F4.json" in d for d in model.check(m)))
+
+    def test_unknown_layout_with_maxima_is_an_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "results").mkdir()
+            (Path(d) / "results/new.json").write_text('{"runs": [{"control": {"exec_max_us": 200}}]}')
+            with mock.patch.object(model, "ROOT", Path(d)), self.assertRaisesRegex(ModelError, "layout"):
+                model.recorded_runs(False)
+
+    def test_link_time_of_other_link_jobs_is_not_an_input(self):
+        """F5 ran before the receive limit, N4 burns a fixed time. Their other values count."""
+        link = next(t for t in model.load("phase2")["derived"]["tasks"] if t["name"] == "link")
+        for f in ("results/p2_F5.json", "results/p2_N4.json"):
+            self.assertIn(f, model.load("phase2")["spec"]["exec_results"])
+            self.assertGreater(model.maxima(f)[0][6], link["exec_max_cyc"])
 
     def test_exceptions_stand_next_to_the_verdict(self):
         rep = rta_analyze.make_report("phase2")

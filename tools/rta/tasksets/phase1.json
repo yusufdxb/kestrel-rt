@@ -17,7 +17,9 @@
    "results/p2_B0.json",
    "results/p2_N1.json",
    "results/tx_stall_kestrel.json",
-   "results/sweep_kestrel_x1.json"
+   "results/sweep_kestrel_x1.json",
+   "results/phase2/B0.json",
+   "results/phase2/N1.json"
   ],
   "kernel_results": [],
   "interrupts": [
@@ -86,12 +88,12 @@
    "IRQ_LINE_LINK_DMARX": "SCI1 link is not initialised by this app",
    "IRQ_LINE_STORM": "interrupt generator for the fault campaign, off unless the host commands it"
   },
-  "exec_results_note": "every run of the final Phase 1 kernel with the benchmark's own work per job; p2_B0 and p2_N1 are Phase 2 builds without a link task",
+  "exec_results_note": "every run recorded after the last timing change of the Phase 1 kernel (commit 8bc09c8) with the benchmark's own work per job; p2_B0 and p2_N1 are Phase 2 builds without a link task. The result files do not record which image ran",
   "excluded_runs": [
    {
     "group": "older kernels",
     "pattern": "results/(baseline_v\\w+|cmp_kestrel)\\.json",
-    "reason": "images before the UART receive ring, timer path and release fast path changes"
+    "reason": "recorded before the release fast path (commit 8bc09c8): longest timer interrupt 1,657 to 1,911 cycles, against 1,071 at the same load since"
    },
    {
     "group": "interrupt storms",
@@ -100,8 +102,8 @@
    },
    {
     "group": "overload sweep",
-    "pattern": "results/sweep_kestrel_x(?!1\\.json).*\\.json",
-    "reason": "work per job multiplied by 2 to 5.75 on purpose, up to and past the point where tasks miss"
+    "pattern": "results/sweep_kestrel(_swd|_x(?!1\\.json).*)?\\.json",
+    "reason": "work per job multiplied by 2 to 8 on purpose, up to and past the point where tasks miss. sweep_kestrel.json also repeats sweep_kestrel_x1.json"
    }
   ]
  },

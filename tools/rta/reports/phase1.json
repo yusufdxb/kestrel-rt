@@ -413,7 +413,7 @@
   {
    "group": "older kernels",
    "pattern": "results/(baseline_v\\w+|cmp_kestrel)\\.json",
-   "reason": "images before the UART receive ring, timer path and release fast path changes",
+   "reason": "recorded before the release fast path (commit 8bc09c8): longest timer interrupt 1,657 to 1,911 cycles, against 1,071 at the same load since",
    "runs": 6,
    "not_shown_if_included": "none",
    "not_shown_if_included_no_margin": "none"
@@ -428,9 +428,9 @@
   },
   {
    "group": "overload sweep",
-   "pattern": "results/sweep_kestrel_x(?!1\\.json).*\\.json",
-   "reason": "work per job multiplied by 2 to 5.75 on purpose, up to and past the point where tasks miss",
-   "runs": 8,
+   "pattern": "results/sweep_kestrel(_swd|_x(?!1\\.json).*)?\\.json",
+   "reason": "work per job multiplied by 2 to 8 on purpose, up to and past the point where tasks miss. sweep_kestrel.json also repeats sweep_kestrel_x1.json",
+   "runs": 10,
    "not_shown_if_included": "control, safety, sensor, comms, health",
    "not_shown_if_included_no_margin": "control, safety, sensor, comms, health"
   }

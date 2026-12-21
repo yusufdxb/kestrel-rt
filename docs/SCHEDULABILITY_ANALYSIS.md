@@ -5,7 +5,7 @@ which deadlines hold if no job runs longer than 1.25 times the longest execution
 overheads stay within 1.25 times theirs, and interrupt costs, which are estimates, are right. No worst-case
 execution time (WCET) is known for this system, so nothing here is a guarantee.
 
-For Phase 2 the margin is thin: the verdict fails if kernel overheads grow another 1.07x or interrupt costs 1.25x,
+For Phase 2 the margin is thin: the verdict fails if kernel overheads grow another 1.05x or interrupt costs 1.18x,
 and it does not extend to receive-error bursts on either UART.
 
 ```bash
@@ -61,11 +61,18 @@ runs confirm it. The default kernel keeps it and the analysis charges it. Cause,
 | Device interrupt rates | derived from driver constants | see `interrupts()` in `tools/rta/model.py` |
 | Device interrupt costs | **assumed, not measured** | instructions in the call chain x 3 cycles |
 
-Phase 1 uses every run of the final Phase 1 kernel at the benchmark's own work per job. Phase 2 uses every run of
-the final images, plus the largest interrupt latency, which comes from the N4 control build (649 ticks; its link
-job is synthetic, so its link execution time of 21,131 cycles is not used). Every other recorded run is listed
-in section 4 with the reason for leaving it out and the result of including it. The tests fail if a run is in
-neither list.
+The result files do not record which image ran. What is known comes from boot counters and uptimes in the files, the
+campaign account in [PHASE2_RESULTS.md](PHASE2_RESULTS.md) and the commit history:
+
+- **Phase 1** uses every run at the benchmark's own work per job that was recorded after the last timing change of
+  the kernel.
+- **Phase 2** uses every run with a link task, from all three campaigns. The kernel and the other tasks have the same
+  source in all of them. Only the link job changed: runs B1 to F8, on one boot, predate its receive limit, and N3 and
+  N4 are control builds with a different link job. From those runs the link execution time is not used, everything
+  else is. The largest interrupt latency (649 ticks) comes from N4.
+
+Section 4 lists what is left out and the result of including it. The tests search all result files for maxima, in any
+layout, and fail if one is neither used nor listed.
 
 **The factor 1.25 is a convention, not a derived bound.** Nothing shows that the true worst case lies below it.
 The growth limits in section 4 are more useful: they say how wrong an input may be before a deadline is at risk.
@@ -101,13 +108,13 @@ How much an input may grow before the verdict fails, the others staying as model
 | comms | 3 | 10000 | 819.2 | 1024.1 | 23.7 | 3385.6 | 34% | 1918.1 | 4.86x |
 | health | 2 | 100000 | 2333.9 | 2917.4 | 23.7 | 9740.7 | 10% | 6766.4 | 13.94x |
 
-Recorded runs left out of the inputs, and what including them would change:
+Recorded data left out of the inputs, and what including it would change:
 
-| Runs | Why left out | Not shown if included, margin 1.25 | margin 1 |
+| Files | What and why | Not shown if included, margin 1.25 | margin 1 |
 |---|---|---|---|
-| older kernels (6) | images before the UART receive ring, timer path and release fast path changes | none | none |
+| older kernels (6) | recorded before the release fast path (commit 8bc09c8): longest timer interrupt 1,657 to 1,911 cycles, against 1,071 at the same load since | none | none |
 | interrupt storms (4) | up to 300,000 generated interrupts per second, whose time is counted in the job that they hit | control, safety, sensor, comms, health | sensor, comms, health |
-| overload sweep (8) | work per job multiplied by 2 to 5.75 on purpose, up to and past the point where tasks miss | control, safety, sensor, comms, health | control, safety, sensor, comms, health |
+| overload sweep (10) | work per job multiplied by 2 to 8 on purpose, up to and past the point where tasks miss. sweep_kestrel.json also repeats sweep_kestrel_x1.json | control, safety, sensor, comms, health | control, safety, sensor, comms, health |
 
 ### Phase 2 with the ESP32-S3 link
 
@@ -122,23 +129,23 @@ How much an input may grow before the verdict fails, the others staying as model
 
 | Kernel overhead, beyond its margin | Assumed interrupt costs | All execution times, from observed maximum | Same, critical deadlines only |
 |---:|---:|---:|---:|
-| 1.07x | 1.25x | 1.29x | 1.90x |
+| 1.05x | 1.18x | 1.28x | 1.88x |
 
 | Task | Prio | D | observed max C | C used | B | bound R | R/D | R, no margin | C growth limit |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| control | 7 | 1000 | 237.4 | 296.7 | 47.2 | 821.4 | 82% | 678.9 | 1.33x |
-| safety | 6 | 2000 | 56.9 | 71.1 | 47.2 | 978 | 49% | 815.2 | 1.94x |
-| sensor | 5 | 2000 | 55.4 | 69.2 | 47.2 | 1589.1 | 79% | 941.7 | 1.96x |
-| link | 4 | 5000 | 327.9 | 409.9 | 47.2 | 2947.4 | 59% | 1717.1 | 1.55x |
-| comms | 3 | 10000 | 1102 | 1377.5 | 47.2 | 9496.2 | 95% | 4703.1 | 1.43x |
-| health | 2 | 100000 | 2819.5 | 3524.4 | 47.2 | 69699.7 | 70% | 16970.9 | 1.95x |
+| control | 7 | 1000 | 237.4 | 296.7 | 47.2 | 821.4 | 82% | 678.9 | 1.31x |
+| safety | 6 | 2000 | 58.6 | 73.2 | 47.2 | 980.1 | 49% | 816.9 | 1.73x |
+| sensor | 5 | 2000 | 62 | 77.5 | 47.2 | 1599.5 | 80% | 950 | 1.71x |
+| link | 4 | 5000 | 327.9 | 409.9 | 47.2 | 2968.2 | 59% | 1725.4 | 1.47x |
+| comms | 3 | 10000 | 1102 | 1377.5 | 47.2 | 9552.7 | 96% | 4728 | 1.38x |
+| health | 2 | 100000 | 2849.4 | 3561.7 | 47.2 | 79573.1 | 80% | 17438.8 | 1.75x |
 
-Recorded runs left out of the inputs, and what including them would change:
+Recorded data left out of the inputs, and what including it would change:
 
-| Runs | Why left out | Not shown if included, margin 1.25 | margin 1 |
+| Files | What and why | Not shown if included, margin 1.25 | margin 1 |
 |---|---|---|---|
-| earlier images (18) | first fault campaign and its reruns, on images replaced by the fixes in docs/PHASE2_RESULTS.md (receive budget, storm guard) | comms, health | none |
-| N4 variant (1) | build in which the link job burns a fixed 300 us instead of doing its work. Its interrupt latency maximum is used, its link execution time is not | health | none |
+| runs before the receive limit (28) | link execution time only. B1 to F8 share one boot (counter 27), so one image, and F5 in it shows the unlimited receive loop (24,345 cycles). F12 and smoke precede the change by campaign order. The change (commit 7bbe99c) touched only the link job | comms, health | none |
+| N3 and N4 control builds (4) | link execution time only. These builds replace the link job's work: N3 discards frames, N4 burns a fixed 300 us | health | none |
 
 ### Priority-inversion demo, ceiling protocol
 

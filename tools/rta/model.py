@@ -116,20 +116,56 @@ def status(path: str) -> tuple[dict, dict, dict]:
     d = json.loads((ROOT / path).read_text(encoding="utf-8"))
     if "ra4_after" in d:
         return d["ra4_after"]["status"], {t["id"]: t for t in d["ra4_after"]["tasks"]}, {}
+    if d.get("kernel_tasks_after"):  # results/phase2: the same runs, read again a few seconds later
+        return d["kernel_status_after"], {t["id"]: t for t in d["kernel_tasks_after"]}, {}
     return (d.get("status_last") or {}, {t["id"]: t for t in d.get("status_tasks") or []},
             d.get("histograms") or {})
 
 
+MAXIMA_KEY = re.compile(r"wcet|exec.*max|max.*cyc")
+
+
+def has_maxima(o) -> bool:
+    if isinstance(o, dict):
+        return any(MAXIMA_KEY.search(k) or has_maxima(v) for k, v in o.items())
+    return isinstance(o, list) and any(map(has_maxima, o))
+
+
+def maxima(path: str) -> tuple[dict, dict]:
+    """Longest execution per task id and kernel maxima, from any layout used in results/."""
+    st, tasks, hist = status(path)
+    if tasks:
+        return ({i: t["wcet_cyc"] for i, t in tasks.items()},
+                {"alarm": st.get("max_alarm_cyc", 0), "pendsv": st.get("max_pendsv_cyc", 0),
+                 "svc": st.get("max_crit_cyc", 0),
+                 "latency": (hist.get("irq_latency_ticks") or {}).get("max") or 0})
+    out = {}
+    for step in json.loads((ROOT / path).read_text(encoding="utf-8")).get("steps", []):
+        for name, t in step.get("tasks", {}).items():
+            c = t.get("wcet_cycles_lifetime_max") or round((t.get("exec_max_us") or 0) * 48)
+            i = HOST_TASK_IDS[name]
+            out[i] = max(out.get(i, 0), c)
+    if not out:
+        raise ModelError(f"{path}: carries maxima in an unknown layout")
+    return out, {}
+
+
+# Numbering used by the host tools and the kernel for the benchmark tasks (host/experiment.py).
+HOST_TASK_IDS = {"control": 0, "safety": 1, "sensor": 2, "comms": 3, "health": 4, "logger": 5}
+
+
 def recorded_runs(phase2: bool) -> list[str]:
-    """Every committed Kestrel run with kernel maxima, of images with or without the link task."""
+    """Every committed file with Kestrel maxima, of images with or without the link task. Files are
+    recognised by their keys, whatever their layout; an unknown layout is an error, not a skip."""
     out = []
     for p in sorted((ROOT / "results").glob("**/*.json")):
-        rel = str(p.relative_to(ROOT))
         d = json.loads(p.read_text(encoding="utf-8"))
-        if isinstance(d, dict) and (d.get("status_tasks") or "ra4_after" in d):
-            st, tasks, _ = status(rel)
-            if "max_alarm_cyc" in st and (6 in tasks) == phase2:
-                out.append(rel)
+        rel = str(p.relative_to(ROOT))
+        system = d.get("system", "") if isinstance(d, dict) else ""
+        if re.search(r"freertos|zephyr|superloop", f"{system} {p.name}") or not has_maxima(d):
+            continue
+        if (6 in maxima(rel)[0]) == phase2:
+            out.append(rel)
     return out
 
 
@@ -139,9 +175,10 @@ def group_runs(spec: dict, group: str) -> list[str]:
 
 
 def with_group(model: dict, group: str) -> dict:
-    """The same model with an excluded group of runs added to its inputs."""
+    """The same model with an excluded group of runs, or its excluded task, added to the inputs."""
     spec = dict(model["spec"])
-    spec["exec_results"] = spec["exec_results"] + group_runs(spec, group)
+    spec["exec_results"] = sorted({*spec["exec_results"], *group_runs(spec, group)})
+    spec["excluded_runs"] = [g for g in spec["excluded_runs"] if g["group"] != group]
     return {"spec": spec, "derived": derive(spec)}
 
 
@@ -150,10 +187,13 @@ def derive(spec: dict) -> dict:
     tasks = parse_tasks(app)
     bodies = parse_bodies(app)
     exec_max = {}
+    names = {t["id"]: t["name"] for t in tasks}
     for f in spec["exec_results"]:
-        for tid, t in status(f)[1].items():
-            if t["wcet_cyc"] > exec_max.get(tid, (0, ""))[0]:
-                exec_max[tid] = (t["wcet_cyc"], f)
+        for tid, c in maxima(f)[0].items():
+            unused = any(g.get("only_task") == names.get(tid) and re.fullmatch(g["pattern"], f)
+                         for g in spec["excluded_runs"] if "only_task" in g)
+            if not unused and c > exec_max.get(tid, (0, ""))[0]:
+                exec_max[tid] = (c, f)
     alias = spec.get("exec_result_ids", {})
     for t in tasks:
         if t["name"] in bodies:
@@ -167,10 +207,7 @@ def derive(spec: dict) -> dict:
     kernel = {"alarm": 0, "pendsv": 0, "svc": 0, "latency": 0}
     source = {}
     for f in spec["exec_results"] + spec["kernel_results"]:
-        st, _, hist = status(f)
-        seen = {"alarm": st.get("max_alarm_cyc", 0), "pendsv": st.get("max_pendsv_cyc", 0),
-                "svc": st.get("max_crit_cyc", 0),
-                "latency": (hist.get("irq_latency_ticks") or {}).get("max") or 0}
+        seen = maxima(f)[1]
         for k, v in seen.items():
             if v > kernel[k]:
                 kernel[k], source[k] = v, f
@@ -206,7 +243,8 @@ def check(model: dict) -> list[str]:
     if model["spec"]["excluded_runs"]:
         used = set(model["spec"]["exec_results"])
         for run in recorded_runs("link" in {t["name"] for t in fresh["tasks"]}):
-            excluded = any(re.fullmatch(g["pattern"], run) for g in model["spec"]["excluded_runs"])
+            excluded = any(re.fullmatch(g["pattern"], run) for g in model["spec"]["excluded_runs"]
+                           if "only_task" not in g)
             if excluded == (run in used):
                 diffs.append(f"{run}: must be either an input or in excluded_runs with a reason")
     covered = set(model["spec"]["not_used"])

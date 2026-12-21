@@ -15,7 +15,27 @@
    "results/p2_B1.json",
    "results/p2_B1r.json",
    "results/p2_B2.json",
+   "results/p2_F1.json",
+   "results/p2_F10v2.json",
+   "results/p2_F11v2.json",
+   "results/p2_F11v3.json",
+   "results/p2_F12.json",
+   "results/p2_F12v2.json",
+   "results/p2_F2.json",
+   "results/p2_F3.json",
+   "results/p2_F4.json",
+   "results/p2_F4v2.json",
+   "results/p2_F5.json",
+   "results/p2_F5v2.json",
+   "results/p2_F6.json",
+   "results/p2_F7.json",
+   "results/p2_F7b.json",
+   "results/p2_F8.json",
+   "results/p2_F9v2.json",
    "results/p2_FF1.json",
+   "results/p2_FF10.json",
+   "results/p2_FF11.json",
+   "results/p2_FF12.json",
    "results/p2_FF2.json",
    "results/p2_FF3.json",
    "results/p2_FF4.json",
@@ -25,17 +45,51 @@
    "results/p2_FF7b.json",
    "results/p2_FF8.json",
    "results/p2_FF9.json",
-   "results/p2_FF10.json",
-   "results/p2_FF11.json",
-   "results/p2_FF12.json",
    "results/p2_N2.json",
    "results/p2_N3.json",
+   "results/p2_N4.json",
+   "results/p2_smoke.json",
+   "results/phase2/B1.json",
+   "results/phase2/B1r.json",
+   "results/phase2/B2.json",
+   "results/phase2/F1.json",
+   "results/phase2/F10v2.json",
+   "results/phase2/F11v2.json",
+   "results/phase2/F11v3.json",
+   "results/phase2/F12.json",
+   "results/phase2/F12v2.json",
+   "results/phase2/F2.json",
+   "results/phase2/F3.json",
+   "results/phase2/F4.json",
+   "results/phase2/F4v2.json",
+   "results/phase2/F5.json",
+   "results/phase2/F5v2.json",
+   "results/phase2/F6.json",
+   "results/phase2/F7.json",
+   "results/phase2/F7b.json",
+   "results/phase2/F8.json",
+   "results/phase2/F9v2.json",
+   "results/phase2/FF1.json",
+   "results/phase2/FF10.json",
+   "results/phase2/FF11.json",
+   "results/phase2/FF12.json",
+   "results/phase2/FF2.json",
+   "results/phase2/FF3.json",
+   "results/phase2/FF4.json",
+   "results/phase2/FF5.json",
+   "results/phase2/FF6.json",
+   "results/phase2/FF7.json",
+   "results/phase2/FF7b.json",
+   "results/phase2/FF8.json",
+   "results/phase2/FF9.json",
+   "results/phase2/N2.json",
+   "results/phase2/N3.json",
+   "results/phase2/N4.json",
+   "results/phase2/smoke.json",
    "results/phase2/soak_p2.json"
   ],
-  "exec_results_note": "every run of the final Phase 2 images with the real link task",
-  "kernel_results": [
-   "results/p2_N4.json"
-  ],
+  "exec_results_note": "every recorded run of an image with a link task. The result files do not record which image ran. Order and boot counters come from the files, source changes from the commit history. results/phase2/*.json are second readings of the same runs, a few seconds later",
+  "kernel_results": [],
   "interrupts": [
    {
     "name": "timer",
@@ -121,14 +175,16 @@
   },
   "excluded_runs": [
    {
-    "group": "earlier images",
-    "pattern": "results/p2_(F\\d+b?(v\\d)?|smoke)\\.json",
-    "reason": "first fault campaign and its reruns, on images replaced by the fixes in docs/PHASE2_RESULTS.md (receive budget, storm guard)"
+    "group": "runs before the receive limit",
+    "only_task": "link",
+    "pattern": "results/(?:p2_|phase2/)(B1r?|B2|F\\d+b?|smoke)\\.json",
+    "reason": "link execution time only. B1 to F8 share one boot (counter 27), so one image, and F5 in it shows the unlimited receive loop (24,345 cycles). F12 and smoke precede the change by campaign order. The change (commit 7bbe99c) touched only the link job"
    },
    {
-    "group": "N4 variant",
-    "pattern": "results/p2_N4\\.json",
-    "reason": "build in which the link job burns a fixed 300 us instead of doing its work. Its interrupt latency maximum is used, its link execution time is not"
+    "group": "N3 and N4 control builds",
+    "only_task": "link",
+    "pattern": "results/(?:p2_|phase2/)N[34]\\.json",
+    "reason": "link execution time only. These builds replace the link job's work: N3 discards frames, N4 burns a fixed 300 us"
    }
   ]
  },
@@ -151,8 +207,8 @@
     "period_us": 2000,
     "deadline_us": 2000,
     "critical": true,
-    "exec_max_cyc": 2731,
-    "exec_basis": "results/p2_FF6.json"
+    "exec_max_cyc": 2811,
+    "exec_basis": "results/p2_F5v2.json"
    },
    {
     "id": 2,
@@ -161,8 +217,8 @@
     "period_us": 2000,
     "deadline_us": 2000,
     "critical": true,
-    "exec_max_cyc": 2659,
-    "exec_basis": "results/phase2/soak_p2.json"
+    "exec_max_cyc": 2977,
+    "exec_basis": "results/p2_F12v2.json"
    },
    {
     "id": 3,
@@ -181,8 +237,8 @@
     "period_us": 100000,
     "deadline_us": 100000,
     "critical": false,
-    "exec_max_cyc": 135335,
-    "exec_basis": "results/p2_FF11.json"
+    "exec_max_cyc": 136769,
+    "exec_basis": "results/p2_F11v3.json"
    },
    {
     "id": 5,
@@ -211,9 +267,9 @@
    "latency": 649
   },
   "kernel_max_source": {
-   "alarm": "results/phase2/soak_p2.json",
+   "alarm": "results/p2_F4v2.json",
    "pendsv": "results/p2_FF5.json",
-   "svc": "results/p2_FF5.json",
+   "svc": "results/p2_F4.json",
    "latency": "results/p2_N4.json"
   },
   "constants": {

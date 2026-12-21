@@ -216,8 +216,8 @@ def table(rep: dict) -> str:
                      f"{f(t['C_us'])} | {f(t['B_us'])} | {f(t['R_us'])} | {ratio} | "
                      f"{f(plain[t['task']]['R_us'])} | {s['one_task_at_a_time'][t['task']]:.2f}x |")
     if rep["excluded_runs"]:
-        lines += ["", "Recorded runs left out of the inputs, and what including them would change:", "",
-                  "| Runs | Why left out | Not shown if included, margin 1.25 | margin 1 |", "|---|---|---|---|"]
+        lines += ["", "Recorded data left out of the inputs, and what including it would change:", "",
+                  "| Files | What and why | Not shown if included, margin 1.25 | margin 1 |", "|---|---|---|---|"]
         lines += [f"| {g['group']} ({g['runs']}) | {g['reason']} | {g['not_shown_if_included']} | "
                   f"{g['not_shown_if_included_no_margin']} |" for g in rep["excluded_runs"]]
     return "\n".join(lines)
