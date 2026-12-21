@@ -50,7 +50,7 @@ jobs:
             binutils-arm-none-eabi \
             cppcheck \
             clang-format \
-            python3-elftools
+            python3-pyelftools
       - name: Run static analysis and format check
         run: make lint
       - name: Build Phase 1 benchmark firmware + image gate
