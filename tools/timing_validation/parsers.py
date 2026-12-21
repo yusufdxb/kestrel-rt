@@ -18,7 +18,8 @@ class Edge:
 
 @dataclass(frozen=True)
 class DigitalCapture:
-    """Normalized multi-channel digital edge capture."""
+    """Transitions per channel. The level at the first sample is not a transition, so a capture that
+    starts inside a pulse does not produce a false rising edge."""
 
     source_path: str
     format_name: str
@@ -26,6 +27,23 @@ class DigitalCapture:
     start_time_s: float
     end_time_s: float
     sample_count: int
+    sample_rate_hz: float | None = None  # None: not known, timing resolution cannot be stated
+
+
+def _level(token: str) -> int:
+    try:
+        v = float(token)
+    except ValueError:
+        v = -1.0
+    if v not in (0.0, 1.0):
+        raise ValueError(f"not a digital sample: {token!r} (wrong format or column?)")
+    return int(v)
+
+
+def _forward(t: float, previous: float | None, path: Path) -> None:
+    if previous is not None and t < previous:
+        raise ValueError(f"{path}: time runs backwards at {t} s (analyzer counter wrap or joined "
+                         "captures); split the file there")
 
 
 def _rename_channels(
@@ -41,6 +59,7 @@ def _rename_channels(
 def parse_saleae_csv(
     path: str | Path,
     *,
+    sample_rate_hz: float | None = None,
     channel_map: Mapping[str, str] | None = None,
 ) -> DigitalCapture:
     """Parse Saleae Logic 2 digital CSV export (`Time [s], Channel 0, ...`).
@@ -65,6 +84,7 @@ def parse_saleae_csv(
             if not row or not row[0].strip():
                 continue
             t = float(row[0].strip())
+            _forward(t, t_end if rows else None, p)
             if t_start is None:
                 t_start = t
             t_end = t
@@ -75,10 +95,10 @@ def parse_saleae_csv(
                 val_s = row[idx + 1].strip()
                 if val_s == "":
                     continue
-                lvl = 1 if float(val_s) >= 0.5 else 0
-                if last_level[name] is None or lvl != last_level[name]:
+                lvl = _level(val_s)
+                if last_level[name] is not None and lvl != last_level[name]:
                     edges[name].append(Edge(time_s=t, level=lvl))
-                    last_level[name] = lvl
+                last_level[name] = lvl
 
     return DigitalCapture(
         source_path=str(p),
@@ -87,6 +107,7 @@ def parse_saleae_csv(
         start_time_s=t_start if t_start is not None else 0.0,
         end_time_s=t_end,
         sample_count=rows,
+        sample_rate_hz=sample_rate_hz,
     )
 
 
@@ -145,7 +166,11 @@ def parse_sigrok_csv(
         cols = [f"D{i}" for i in range(len(first_row))]
         first_data_row = first_row
 
-    has_time_col = has_header and ("time" in cols[0].lower() or cols[0].lower() in ("t", "t(s)"))
+    # libsigrok labels a time column "Time" or with its unit, depending on version and rate.
+    label = cols[0].lower()
+    units = {"seconds": 1.0, "milliseconds": 1e-3, "microseconds": 1e-6, "nanoseconds": 1e-9}
+    has_time_col = has_header and (label in units or "time" in label or label in ("t", "t(s)"))
+    time_scale = units.get(label, 1.0)
     if not has_time_col and inferred_rate is None:
         raise ValueError(
             "sigrok CSV without Time column requires sample_rate_hz or '; Samplerate:' comment"
@@ -162,7 +187,8 @@ def parse_sigrok_csv(
     def _process_row(row: list[str]) -> None:
         nonlocal t_start, t_end, sample_idx
         if has_time_col:
-            t = float(row[0].strip())
+            t = float(row[0].strip()) * time_scale
+            _forward(t, t_end if sample_idx else None, p)
             vals = row[1:]
         else:
             assert inferred_rate is not None
@@ -174,10 +200,10 @@ def parse_sigrok_csv(
         for idx, name in enumerate(ch_names):
             if idx >= len(vals):
                 continue
-            lvl = 1 if float(vals[idx].strip()) >= 0.5 else 0
-            if last_level[name] is None or lvl != last_level[name]:
+            lvl = _level(vals[idx].strip())
+            if last_level[name] is not None and lvl != last_level[name]:
                 edges[name].append(Edge(time_s=t, level=lvl))
-                last_level[name] = lvl
+            last_level[name] = lvl
         sample_idx += 1
 
     if first_data_row is not None:
@@ -193,6 +219,7 @@ def parse_sigrok_csv(
         start_time_s=t_start if t_start is not None else 0.0,
         end_time_s=t_end,
         sample_count=sample_idx,
+        sample_rate_hz=inferred_rate,
     )
 
 
@@ -263,6 +290,7 @@ def parse_rigol_csv(
                 t = start_s + seq * inc_s
             else:
                 t = float(row[0].strip())
+            _forward(t, prev_t, p)
             if t_start is None:
                 t_start = t
             t_end = t
@@ -274,9 +302,7 @@ def parse_rigol_csv(
                 v = float(row[col_idx].strip())
                 st = state[name]
                 if st is None:
-                    init_lvl = 1 if v >= threshold_v else 0
-                    state[name] = init_lvl
-                    edges[name].append(Edge(time_s=t, level=init_lvl))
+                    state[name] = 1 if v >= threshold_v else 0
                 elif st == 0 and v >= v_hi:
                     # Rising edge: interpolate exact threshold crossing between prev_t and t
                     v0 = prev_v[name]
@@ -307,6 +333,7 @@ def parse_rigol_csv(
         start_time_s=t_start if t_start is not None else 0.0,
         end_time_s=t_end,
         sample_count=rows,
+        sample_rate_hz=(rows - 1) / (t_end - t_start) if rows > 1 and t_end > t_start else None,
     )
 
 
@@ -345,7 +372,7 @@ def load_capture(
     """Load an external logic-analyzer or oscilloscope capture into normalized edges."""
     chosen = detect_format(path) if fmt == "auto" else fmt.lower()
     if chosen == "saleae":
-        return parse_saleae_csv(path, channel_map=channel_map)
+        return parse_saleae_csv(path, sample_rate_hz=sample_rate_hz, channel_map=channel_map)
     if chosen == "sigrok":
         return parse_sigrok_csv(path, sample_rate_hz=sample_rate_hz, channel_map=channel_map)
     if chosen == "rigol":

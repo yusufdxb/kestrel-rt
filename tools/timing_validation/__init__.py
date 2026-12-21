@@ -1,9 +1,5 @@
-"""External GPIO timing capture and internal-trace reconciliation toolkit for Kestrel-RT.
-
-NOTE: Ready for January hardware logic-analyzer / oscilloscope verification. No external
-logic-analyzer hardware captures have been recorded yet; tests use deterministic synthetic
-captures to verify parsers, metrics, clock-skew detection, and reconciliation gates.
-"""
+"""External GPIO timing capture tools. Tested on synthetic captures only: no logic analyzer or
+oscilloscope has been connected to the board yet (docs/EXTERNAL_TIMING_VALIDATION.md)."""
 
 from .metrics import (
     AnomalyReport,

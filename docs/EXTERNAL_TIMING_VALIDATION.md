@@ -1,100 +1,122 @@
-# External Timing Capture and Validation (Logic Analyzer / Oscilloscope)
+# External timing validation
 
-> **Verification Status — Ready for January Hardware Capture**: The tooling, parsers, reconciliation engine, and test suite in [`tools/timing_validation/`](../tools/timing_validation/) are implemented and verified end-to-end against **deterministic synthetic traces**. **No external logic-analyzer or oscilloscope hardware captures have been recorded on the physical UNO R4 WiFi yet.** Physical hardware capture and reconciliation against on-target DWT/GPT320 logs are scheduled for January bench testing.
+**Status: no external measurement exists.** The tools in `tools/timing_validation/` have only processed synthetic
+captures, and the pin marks in the firmware have been compiled but never run. All published timing comes from the
+board's own counters. This document is the protocol for the first bench session, planned for January 2027.
 
-## 1. Purpose
+## 1. Question
 
-All existing Phase 1 and Phase 2 timing numbers in `results/` come from Kestrel-RT's own internal 48 MHz GPT320/DWT counters (`docs/BENCHMARKS.md`). External GPIO capture with an independent quartz-referenced logic analyzer or oscilloscope provides orthogonal verification of:
-- True wall-clock control period and period jitter (detecting any internal timer misconfiguration or HOCO frequency error),
-- Independent release-to-start latency and active execution pulse width,
-- Independent hardware deadline-miss observation,
-- Cross-correlation and clock-drift reconciliation against Kestrel-RT's binary `KR` telemetry stream (`job_record_t`).
+Do the times the kernel records about itself agree with an independent clock? The internal numbers could be wrong
+in ways the board cannot see: clock frequency error, a wrong stamp position, or lost records.
 
-## 2. Supported External Capture Formats
+## 2. Equipment
 
-[`tools/timing_validation/parsers.py`](../tools/timing_validation/parsers.py) normalizes three common bench capture formats into edge lists (auto-detected via `--format auto`):
+- Arduino UNO R4 WiFi and its USB cable.
+- Logic analyzer, 4 channels, at least 24 MS/s, inputs that accept **5 V** (the RA4M1 runs at 5 V here).
+  Otherwise use a level shifter.
+- A frequency reference for the analyzer: a signal generator or a second instrument with a stated accuracy.
+- Short ground lead from a board GND pin to the analyzer.
 
-1. **Saleae Logic 2 CSV** (`--format saleae`): Digital CSV (`Time [s], Channel 0, ...` or named columns), handling both transition-only and uniformly sampled exports.
-2. **sigrok / PulseView CSV** (`--format sigrok`): Handles `;` and `#` metadata comment lines (including `; Samplerate: 24 MHz`), optional explicit time columns, or headerless uniform sample streams with `--sample-rate-hz`.
-3. **Rigol Oscilloscope CSV** (`--format rigol`): Supports both Rigol 2-row metadata exports (`X,CH1,CH2,Start,Increment` / `Sequence,Volt,Volt,...`) and `Time(s),CH1(V)` exports, applying a configurable Schmitt trigger (`--threshold-v`, `--hysteresis-v`) with linear sub-sample threshold interpolation.
+## 3. Pins
 
-## 3. GPIO Probe Wiring and Instrumentation Plan (January Bench Capture)
+Build with `make APP=benchmark VARIANT=_pins EXTRA_CFLAGS=-DKESTREL_TIMING_PINS=1`. Without the define the images
+are byte-identical to those without the marks.
 
-### Electrical Caution (5 V I/O Rail)
-The Renesas RA4M1 on the Arduino UNO R4 WiFi operates at **5 V logic** (unlike 3.3 V Cortex-M boards). Before connecting a logic analyzer:
-- Confirm the analyzer inputs are **5 V-tolerant** (e.g., Saleae Logic Pro 8/16, or buffered FX2LP/sigrok probes rated to 5 V) OR insert a 5 V-to-3.3 V level shifter / resistive divider, OR use 10x oscilloscope probes (`--threshold-v 2.5 --hysteresis-v 0.3` for 5 V CMOS levels).
-- Connect a short ground lead from the UNO R4 WiFi `GND` header directly to the analyzer/scope ground to prevent ringing on fast GPIO edges.
+| Analyzer channel | RA4M1 pin | Expected header pin | High while |
+|---|---|---|---|
+| `control_pin` | P104 | D2 | the control job runs: dispatch to job end |
+| `release_pin` | P105 | D3 | from the release of control to the end of that timer interrupt |
+| `isr_pin` | P106 | D4 | the body of the kernel timer interrupt |
+| `miss_pin` | P107 | D5 | from a counted deadline miss to the end of a timer interrupt |
 
-### Pins Reserved by Kestrel-RT (DO NOT PROBE AS OUTPUTS)
-- `P014` (A0): ADC0 channel 9 input (`drivers/adc/adc.c`).
-- `P109`, `P110`: SCI9 host telemetry UART to ESP32-S3 USB bridge (`drivers/uart/sci_uart.c`).
-- `P501`, `P502`: SCI1 Phase 2 interprocessor link to ESP32-S3 (`drivers/uart/sci1_link.c`).
-- `P408`: `GPIO_USB_MUX` — **forbidden** (`drivers/gpio/gpio.c` rejects configuration; toggling disconnects USB bridge and SWD).
+Check the header pins against the board schematic before wiring; they have not been verified on the board. Do not
+connect anything to P408, which switches the USB bridge. The marks are written by the kernel, so tasks stay
+unprivileged. The release edge comes from inside the interrupt: the time from the ideal release to the interrupt
+(`release_lat`) is not visible on the pins and is subtracted from the internal response before comparing.
 
-### Recommended Probe Channels and Instrumentation Points
-Verify exact Arduino header-to-RA4M1 port mappings against the Arduino UNO R4 WiFi (`ABX00087`) schematic before wiring. Use four free RA4M1 digital pins (e.g., on `PORT1`/`PORT3`) toggled via single-write atomic `PCNTR3` (`gpio_write()` in `drivers/gpio/gpio.c`, zero read-modify-write overhead):
+Pulse width equals execution time only for control. It has the highest priority, so no task preempts it.
 
-| Channel Name | Signal Semantics | Kernel Instrumentation Point (Instrumentation Build Only) |
+## 4. Procedure
+
+1. **Analyzer clock.** Capture the reference for 60 s. Record the error in ppm. Pass: below 100 ppm.
+2. **Cost of the marks.** Run `host/experiment.py` for 60 s on the normal and on the `_pins` image, three times
+   each, alternating. Pass: control start-latency p50 and p99 differ by at most 1 us.
+3. **Wiring.** Capture 1 s. Pass: about 1,000 control and release pulses, 1,200 interrupt pulses (section 2 of
+   [SCHEDULABILITY_ANALYSIS.md](SCHEDULABILITY_ANALYSIS.md)), none on `miss_pin`.
+4. **Main capture, five times.** Start the log, then the analyzer. The capture must be at least 100 s, so that it
+   contains a wrap of the 32-bit counter (89.5 s) and of the 16-bit job number (65.5 s), and must lie inside the
+   log:
+
+   ```bash
+   python3 host/kestrel_link.py record results/raw/ext1.bin --secs 130 --mark
+   ```
+
+   `--mark` changes the control work at irregular times. Without it the execution time is so constant that the
+   two recordings cannot be aligned with certainty.
+5. **Known miss.** Capture 20 s while `python3 host/experiment.py ext_miss --secs 20 --inject 12:control:1` makes
+   one control job run 1 ms too long. Pass: `miss_pin`, the measured response and the internal miss flag report
+   the same job, and the tool fails the capture.
+6. **Reconcile** each capture:
+
+   ```bash
+   python3 tools/timing_validation/validate_timing.py reconcile ext1.csv results/raw/ext1.bin \
+     --release-channel release_pin --isr-channel isr_pin --miss-channel miss_pin \
+     --sample-rate-hz 24e6 --min-pairs 90000 --fail-on-gate --json-out results/external_1.json
+   ```
+
+Total: five captures of at least 90,000 matched jobs. Commit every result, including failures.
+
+## 5. Pass criteria
+
+Fixed before any capture. A quantity that cannot be measured fails its gate. Changing a limit after seeing data
+must be reported as such.
+
+| Gate | Limit | Reason |
 |---|---|---|
-| `control_pin` | HIGH while `control` job executes, LOW otherwise | Set HIGH in `kestrel_sched_switch()` when dispatching task 0 (`control`); set LOW in `k_job_end_locked()` when task 0 completes (keeps `control` unprivileged without altering MPU policy). |
-| `release_pin` | Short HIGH pulse at `control` release | Pulse HIGH/LOW inside `k_alarm_isr()` when task 0 is released (`kernel/scheduler/sched.c`). Enables direct release-to-start latency measurement; if omitted, the tool estimates relative start jitter from an OLS nominal period grid. |
-| `isr_pin` | HIGH during `k_alarm_isr()` body | Set HIGH at `k_alarm_isr()` entry, LOW before exit. |
-| `miss_pin` | HIGH pulse on any deadline miss | Pulse HIGH/LOW where `TE_DEADLINE_MISS` is emitted (`kernel/scheduler/sched.c`). |
+| `aligned_pairs` | at least 90,000 (step 4) | tail statistics |
+| `alignment_unique` | best offset twice as good as the next | otherwise the wrong jobs may be compared |
+| `unmatched_fraction` | 0.1 % | lost telemetry or lost edges |
+| `saturated_records` | 0 | a clipped 16-bit field is not a measurement |
+| `sample_period_us` | 0.1 us | each edge is late by up to one sample, 0.042 us at 24 MS/s |
+| `clock_drift_ppm` | 15,000 | internal oscillator tolerance of about 1 % plus temperature |
+| `systematic_offset_us` | 5 us | the marks sit next to the kernel's own stamps |
+| `exec_residual_p99_us` | 1 us | record resolution 0.33 us plus two samples plus mark cost |
+| `exec_residual_max_us` | 5 us | one interrupt between stamp and mark |
+| `response_residual_p99_us` | 2 us | as above, two marks further apart |
+| `period_jitter_p2p_us` | 60 us | recorded start latency spans about 50 us |
+| `signal_integrity` | 0 | gaps, overlong pulses, unpaired pulses, runts |
+| `missed_deadlines` | 0 | |
 
-> **MPU note**: Unprivileged tasks (`control`, `safety`, `sensor`, `health`, `logger`) cannot write `R_PORTn->PCNTR3` directly because Kestrel-RT's MPU (`safety/mpu/mpu.c`) isolates peripheral registers to privileged mode. Placing the single-instruction `PCNTR3` writes in privileged kernel hooks (`kestrel_sched_switch`, `k_job_end_locked`, `k_alarm_isr`) preserves full MPU isolation during external timing validation.
+The offsets and the drift are reported as results. A drift near 1 % would mean that all published times carry that
+scale error.
 
-## 4. Metrics and Reconciliation Tolerance Gates
+## 6. How the tool handles bad data
 
-[`tools/timing_validation/metrics.py`](../tools/timing_validation/metrics.py) and [`tools/timing_validation/reconcile.py`](../tools/timing_validation/reconcile.py) compute:
-- **External period & jitter**: min, p50, p95, p99, p99.9, max, std, peak-to-peak jitter, cycle-to-cycle jitter, and OLS clock drift in **ppm** vs nominal period.
-- **Release-to-start latency & active pulse width**: exact when `release_pin` is captured (`release_source = "hardware_pin"`), or grid-relative when only `task_pin` is captured (`release_source = "estimated_nominal_grid"`).
-- **Anomaly detection**: dropped edges / skipped periods (`dt > 1.5 * T_nom`), runt glitches (`< 50 ns`), stuck pins, unclosed trailing pulses, and deadline-miss pulses.
-- **Cross-correlation & reconciliation against internal `KR` logs**: aligns arbitrary capture start offsets via lag search on execution-time profiles, removes fixed GPIO-to-syscall systematic offset (`C_ext - C_int`), and evaluates 7 explicit pass/fail gates:
+| Problem | Handling |
+|---|---|
+| Lost pulse | Pulses are numbered by period, so later pairs stay correct; gate fails |
+| Lost edge pair | Pulse longer than a period; gate fails |
+| Capture starts inside a pulse | First partial pulse ignored |
+| Lost job records | Matched by job number, not by position; counted as unmatched |
+| Job number wrap | Undone, for gaps below 65,536 jobs |
+| Overrun | One skipped release is assumed per overrun flag, so a job longer than two periods shifts the numbering |
+| Analyzer time running backwards | File refused |
+| Clock error | Deadline and internal durations are scaled by the measured drift |
+| No release pin | Response and misses reported as unknown; gate fails |
 
-| Gate | Default Limit | Rationale |
-|---|---:|---|
-| `clock_drift_ppm` | $\le 15,000\text{ ppm}$ ($\pm 1.5\%$) | Covers RA4M1 internal HOCO factory tolerance ($\sim\pm 1.0\%$) plus temperature margin; tighten (e.g. `--max-drift-ppm 500`) if verifying an external crystal. |
-| `exec_residual_p99_us` | $\le 5.0\text{ us}$ | 99th-percentile per-job agreement after systematic GPIO/syscall offset removal. |
-| `exec_residual_max_us` | $\le 15.0\text{ us}$ | Maximum single-job residual discrepancy. |
-| `systematic_offset_us` | $\le 25.0\text{ us}$ | Bounds expected difference between GPIO fall and `SVC_WAIT_PERIOD` DWT stamp (~10–12 us). |
-| `period_jitter_p2p_us` | $\le 60.0\text{ us}$ | Consistent with observed Phase 1/2 start-latency spread (~30 us p2p). |
-| `missed_deadlines` | $0$ | Zero tolerance on both external probe and internal `JR_FLAG_MISS`. |
-| `dropped_edges` | $0$ | Ensures clean capture integrity with zero missing pulses. |
-
-## 5. Bench Capture Procedure (January)
-
-1. Build and flash the instrumentation-enabled firmware variant (keeping baseline Phase 1/2 binaries untouched).
-2. Connect logic analyzer channels (`control_pin`, `release_pin`, `isr_pin`, `miss_pin`, `GND`) at $\ge 24\text{ MS/s}$ (41.7 ns resolution, matching Kestrel-RT's 20.8 ns tick domain within 2x).
-3. Start internal binary capture over USB telemetry:
-   ```bash
-   python3 host/kestrel_link.py record results/raw/jan_bench_internal.bin --secs 30
-   ```
-4. Simultaneously capture 10–30 s on the logic analyzer and export CSV (Saleae Logic 2 or PulseView).
-5. Run reconciliation with strict gate enforcement:
-   ```bash
-   python3 tools/timing_validation/validate_timing.py reconcile \
-     path/to/capture_saleae.csv \
-     results/raw/jan_bench_internal.bin \
-     --task-id 0 \
-     --task-channel control_pin \
-     --release-channel release_pin \
-     --isr-channel isr_pin \
-     --miss-channel miss_pin \
-     --period-us 1000 --deadline-us 1000 \
-     --fail-on-gate \
-     --json-out results/external_timing_reconcile.json
-   ```
-
-## 6. Synthetic End-to-End Verification (Available Today)
+Formats: Saleae Logic 2 CSV, sigrok/PulseView CSV, Rigol CSV. The parsers follow the documented layouts and have not
+seen a file from a real instrument, so expect to adjust them.
 
 ```bash
-# Run full unit & end-to-end test suite (Saleae, sigrok, Rigol, skew/drop/miss/lag gates)
-python3 -m unittest discover -s tools/timing_validation -v
-
-# Generate a deterministic synthetic capture bundle + reconcile it
-python3 tools/timing_validation/validate_timing.py generate-synthetic /tmp/kestrel_synth --jobs 100 --drift-ppm 250
-python3 tools/timing_validation/validate_timing.py reconcile \
-  /tmp/kestrel_synth/capture_saleae.csv \
-  /tmp/kestrel_synth/internal_kestrel_jobs.bin \
-  --release-channel release_pin --isr-channel isr_pin --miss-channel miss_pin --fail-on-gate
+python3 -m unittest discover -s tools/timing_validation     # synthetic captures only
 ```
+
+## 7. Measurements the schedulability analysis needs
+
+In the same session, in this order of value:
+
+1. Cost of each device interrupt handler, entry to exit. These are the only assumed inputs of the analysis.
+2. SCI1 error burst (ESP32-S3 at a wrong baud rate) and a held break on the host UART while recording response
+   times. The analysis cannot vouch for control in either case.
+3. If the empty timer interrupt is fixed: the full latency comparison again, since the published numbers would no
+   longer describe the kernel.

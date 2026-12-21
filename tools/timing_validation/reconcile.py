@@ -3,18 +3,25 @@
 from __future__ import annotations
 
 import json
-import math
+import statistics
 import struct
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
 
-from .metrics import ExternalMetricsReport, Pulse, percentile_sorted
+from .metrics import (
+    ExternalMetricsReport,
+    Pulse,
+    grid_indices,
+    pair_with_release,
+    percentile_sorted,
+)
 
 TICK_HZ = 48_000_000.0
 KR_MAGIC = b"KR"
 KR_VERSION = 1
 KF_JOBS = 0x03
+JR_FLAG_MISS, JR_FLAG_OVERRUN, JR_FLAG_SATURATED = 0x01, 0x02, 0x04  # trace/trace.h
 
 
 @dataclass(frozen=True)
@@ -31,55 +38,49 @@ class InternalJobRecord:
 
     @property
     def missed_deadline(self) -> bool:
-        return (self.flags & 0x01) != 0
+        return (self.flags & JR_FLAG_MISS) != 0
 
 
 @dataclass(frozen=True)
 class ToleranceConfig:
-    """Pass/fail verification gates for external-vs-internal timing reconciliation."""
+    """Acceptance limits, fixed before any capture exists. Reasons are in
+    docs/EXTERNAL_TIMING_VALIDATION.md."""
 
-    max_clock_drift_ppm: float = 15_000.0  # RA4M1 HOCO spec is ~+-1.0% (10,000 ppm) + margin
-    max_exec_residual_p99_us: float = 5.0  # p99 |C_ext - C_int - offset|
-    max_exec_residual_max_us: float = 15.0  # max |C_ext - C_int - offset|
-    max_systematic_offset_us: float = 25.0  # Allowed fixed GPIO toggle + job-end syscall delta
-    max_period_jitter_p2p_us: float = 60.0  # Max peak-to-peak period jitter
-    max_missed_deadlines: int = 0
-    max_dropped_edges: int = 0
+    min_aligned_pairs: int = 1000
+    max_unmatched_fraction: float = 0.001
+    max_sample_period_us: float = 0.1
+    max_clock_drift_ppm: float = 15_000.0
+    max_exec_residual_p99_us: float = 1.0
+    max_exec_residual_max_us: float = 5.0
+    max_systematic_offset_us: float = 5.0
+    max_response_residual_p99_us: float = 2.0
+    max_period_jitter_p2p_us: float = 60.0
 
 
 @dataclass(frozen=True)
 class GateResult:
-    """Individual tolerance gate pass/fail outcome."""
-
     name: str
     passed: bool
-    observed: float
+    observed: float | None  # None: could not be measured, which counts as a failure
     limit: float
-    unit: str
     detail: str
 
 
 @dataclass(frozen=True)
 class ReconciliationReport:
-    """Full cross-correlation and tolerance-gate report comparing external vs internal timing."""
-
     aligned_pairs: int
-    best_lag_jobs: int
-    correlation_r: float
-    clock_drift_ppm: float
+    lag_jobs: int
+    alignment_unique: bool
+    clock_drift_ppm: float | None
     systematic_exec_offset_us: float
-    exec_residual_mean_us: float
-    exec_residual_p95_us: float
     exec_residual_p99_us: float
     exec_residual_max_us: float
-    internal_exec_p50_us: float
-    internal_exec_p99_us: float
-    internal_exec_max_us: float
-    external_exec_p50_us: float
-    external_exec_p99_us: float
-    external_exec_max_us: float
+    response_offset_us: float | None
+    response_residual_p99_us: float | None
+    saturated_records: int
+    unmatched_pulses: int
     internal_misses: int
-    external_misses: int
+    external_misses: int | None
     all_gates_passed: bool
     gates: tuple[GateResult, ...]
 
@@ -160,187 +161,142 @@ def load_internal_jobs(path: str | Path, *, task_id: int = 0) -> list[InternalJo
     return decode_kestrel_bin_jobs(p.read_bytes(), task_id=task_id)
 
 
-def _pearson(xs: Sequence[float], ys: Sequence[float]) -> float:
-    n = len(xs)
-    if n < 2:
-        return 0.0
-    mx = sum(xs) / n
-    my = sum(ys) / n
-    num = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
-    dx = math.sqrt(sum((x - mx) ** 2 for x in xs))
-    dy = math.sqrt(sum((y - my) ** 2 for y in ys))
-    if dx < 1e-12 or dy < 1e-12:
-        # Constant sequences: agreement is determined by residual magnitude, not correlation slope
-        return 1.0 if (dx < 1e-12 and dy < 1e-12) else 0.0
-    return num / (dx * dy)
-
-
-def find_best_alignment_lag(
-    ext_exec_us: Sequence[float],
-    int_exec_us: Sequence[float],
-    *,
-    max_lag: int = 50,
-) -> tuple[int, float]:
-    """Align external pulses to internal job records by minimizing mean-centered MAE + maximizing r.
-
-    A positive lag `k` means external pulse `i` corresponds to internal job `i + k`.
-    A negative lag `-k` means external pulse `i + k` corresponds to internal job `i`.
-    """
-    n_ext = len(ext_exec_us)
-    n_int = len(int_exec_us)
-    if n_ext == 0 or n_int == 0:
-        return 0, 0.0
-
-    best_lag = 0
-    best_score = -1e18
-    best_r = 0.0
-    bound = min(max_lag, max(n_ext, n_int) - 1)
-
-    for lag in range(-bound, bound + 1):
-        ext_start = max(0, -lag)
-        int_start = max(0, lag)
-        overlap = min(n_ext - ext_start, n_int - int_start)
-        if overlap < max(3, min(n_ext, n_int) // 2):
+def job_index(jobs: Sequence[InternalJobRecord]) -> list[int]:
+    """Release number of each record. Undoes the 16-bit wrap of seq (every 65.5 s at 1 kHz) and
+    counts the release skipped by an overrun, which seq does not. A telemetry gap of 65536 jobs or
+    more cannot be seen in seq."""
+    out: list[int] = []
+    for prev, j in zip([None, *jobs], jobs):
+        if prev is None:
+            out.append(j.seq)
             continue
-        es = ext_exec_us[ext_start : ext_start + overlap]
-        ins = int_exec_us[int_start : int_start + overlap]
-        diffs = [e - i for e, i in zip(es, ins)]
-        mean_d = sum(diffs) / overlap
-        mae = sum(abs(d - mean_d) for d in diffs) / overlap
-        r = _pearson(es, ins)
-        # Prefer high Pearson correlation and low mean-centered MAE; break ties toward lag=0
-        score = r - 0.02 * mae - 1e-6 * abs(lag)
-        if score > best_score:
-            best_score = score
-            best_lag = lag
-            best_r = r
+        step = (j.seq - prev.seq) & 0xFFFF
+        if step == 0 or step > 0x7FFF:
+            raise ValueError(f"job records out of order or duplicated at seq {j.seq}")
+        out.append(out[-1] + step + (1 if prev.flags & JR_FLAG_OVERRUN else 0))
+    return out
 
-    return best_lag, best_r
+
+def align(ext: dict[int, float], internal: dict[int, float], *,
+          probe: int = 64) -> tuple[int, bool]:
+    """Offset d such that pulse number k is job number k + d, and whether it is unambiguous.
+
+    Every possible offset is tried, so the capture and the log may start at any time. The score is
+    the mean absolute deviation of (external - internal) from its median, over `probe` pulses for
+    all offsets and over all pulses for the best ones."""
+    keys = sorted(ext)
+    # Probe where the execution time varies most: a constant stretch fits everywhere.
+    best_start, best_spread = 0, -1.0
+    for i in range(0, max(1, len(keys) - probe + 1), max(1, probe // 2)):
+        spread = statistics.pstdev([ext[k] for k in keys[i:i + probe]])
+        if spread > best_spread:
+            best_start, best_spread = i, spread
+    window = keys[best_start:best_start + probe]
+
+    def score(offset: int, over: Sequence[int]) -> float | None:
+        d = [ext[k] - internal[k + offset] for k in over if k + offset in internal]
+        if len(d) < max(3, 0.8 * min(len(over), len(internal))):
+            return None
+        mid = statistics.median(d)
+        return statistics.fmean(abs(x - mid) for x in d)
+
+    first, last = min(internal), max(internal)
+    ranked = sorted((v, o) for o in range(first - window[-1], last - window[0] + 1) if (v := score(o, window)) is not None)
+    if not ranked:
+        raise ValueError("no overlap between the capture and the job log")
+    # Compare finalists on the pulses around the probe as well, then demand a clear winner.
+    wide = keys[max(0, best_start - 4 * probe):best_start + 5 * probe]
+    finals = sorted((v, o) for _, o in ranked[:20]
+                    if (v := score(o, [k for k in wide if first <= k + o <= last]))
+                    is not None)
+    if not finals:
+        raise ValueError("no overlap between the capture and the job log")
+    unique = len(finals) == 1 or finals[0][0] < 0.5 * finals[1][0]
+    return finals[0][1], unique
 
 
 def reconcile_external_vs_internal(
-    external_pulses: Sequence[Pulse],
-    external_report: ExternalMetricsReport,
-    internal_jobs: Sequence[InternalJobRecord],
+    pulses: Sequence[Pulse],
+    report: ExternalMetricsReport,
+    jobs: Sequence[InternalJobRecord],
     *,
+    releases_s: Sequence[float] | None = None,
     tolerances: ToleranceConfig | None = None,
-    max_lag: int = 50,
 ) -> ReconciliationReport:
-    """Cross-correlate and gate-check external GPIO pulses against internal DWT/GPT job logs."""
+    """Match pulses to job records one to one and apply every gate."""
     tol = tolerances or ToleranceConfig()
-    ext_exec = [p.width_us for p in external_pulses]
-    int_exec = [j.exec_us for j in internal_jobs]
+    if not pulses or not jobs:
+        raise ValueError("nothing to reconcile: no pulses or no job records")
+    usable = {i: j for i, j in zip(job_index(jobs), jobs) if not j.flags & JR_FLAG_SATURATED}
+    saturated = len(jobs) - len(usable)
+    numbered = dict(zip(grid_indices([p.rise_s for p in pulses], report.nominal_period_us), pulses))
+    offset, unique = align({k: p.width_us for k, p in numbered.items()},
+                           {i: j.exec_us for i, j in usable.items()})
+    lo, hi = min(usable), max(usable)
+    inside = [k for k in numbered if lo <= k + offset <= hi]
+    pairs = [(numbered[k], usable[k + offset]) for k in inside if k + offset in usable]
+    unmatched = len(inside) - len(pairs)
+    # Jobs without a pulse, inside the capture.
+    first, last = min(numbered) + offset, max(numbered) + offset
+    unmatched += sum(first <= i <= last and i - offset not in numbered for i in usable)
 
-    lag, corr_r = find_best_alignment_lag(ext_exec, int_exec, max_lag=max_lag)
-    ext_start = max(0, -lag)
-    int_start = max(0, lag)
-    overlap = min(len(external_pulses) - ext_start, len(internal_jobs) - int_start)
-    if overlap <= 0:
-        raise ValueError("No overlapping external pulses and internal job records to reconcile")
+    # A board microsecond lasts (1 + drift) real ones.
+    drift = report.clock_drift_vs_nominal_ppm
+    scale = 1.0 + (drift or 0.0) * 1e-6
 
-    aligned_ext = external_pulses[ext_start : ext_start + overlap]
-    aligned_int = internal_jobs[int_start : int_start + overlap]
+    def residuals(diffs):
+        mid = statistics.median(diffs)
+        return mid, sorted(abs(d - mid) for d in diffs)
+    off, res = residuals([p.width_us - j.exec_us * scale for p, j in pairs])
+    r_off = r_p99 = None
+    if releases_s is not None:
+        # The release pin rises in the timer interrupt, so the internal release latency comes off.
+        d = [(p.fall_s - rel) * 1e6 - (j.response_us - j.release_lat_us) * scale
+             for (p, j), rel in zip(pairs, pair_with_release([p for p, _ in pairs], releases_s))
+             if rel is not None]
+        if d:
+            r_off, r_res = residuals(d)
+            r_p99 = percentile_sorted(r_res, 99.0)
+    int_miss = sum(j.missed_deadline for _, j in pairs)
+    ext_miss = report.missed_deadlines
+    a = report.anomalies
+    broken = a.dropped_edge_events + a.overlong_pulses + a.unpaired_pulses + a.runt_pulses
 
-    raw_diffs = [p.width_us - j.exec_us for p, j in zip(aligned_ext, aligned_int)]
-    sys_offset = sum(raw_diffs) / overlap
-    abs_residuals = sorted(abs(d - sys_offset) for d in raw_diffs)
+    gates: list[GateResult] = []
 
-    res_mean = sum(abs_residuals) / overlap
-    res_p95 = percentile_sorted(abs_residuals, 95.0)
-    res_p99 = percentile_sorted(abs_residuals, 99.0)
-    res_max = abs_residuals[-1]
-
-    drift_ppm = (
-        external_report.clock_drift_vs_nominal_ppm
-        if external_report.clock_drift_vs_nominal_ppm is not None
-        else 0.0
-    )
-
-    ext_sorted = sorted(p.width_us for p in aligned_ext)
-    int_sorted = sorted(j.exec_us for j in aligned_int)
-    int_misses = sum(1 for j in aligned_int if j.missed_deadline)
-    ext_misses = external_report.missed_deadlines
-    p2p_jitter = external_report.period_jitter_p2p_us or 0.0
-    dropped = external_report.anomalies.dropped_edge_events
-
-    gates = (
-        GateResult(
-            name="clock_drift_ppm",
-            passed=abs(drift_ppm) <= tol.max_clock_drift_ppm,
-            observed=round(abs(drift_ppm), 2),
-            limit=tol.max_clock_drift_ppm,
-            unit="ppm",
-            detail=f"Signed external clock skew vs nominal period: {drift_ppm:+.1f} ppm",
-        ),
-        GateResult(
-            name="exec_residual_p99_us",
-            passed=res_p99 <= tol.max_exec_residual_p99_us,
-            observed=round(res_p99, 3),
-            limit=tol.max_exec_residual_p99_us,
-            unit="us",
-            detail=f"p99 |C_ext - C_int - offset| (offset={sys_offset:+.2f} us)",
-        ),
-        GateResult(
-            name="exec_residual_max_us",
-            passed=res_max <= tol.max_exec_residual_max_us,
-            observed=round(res_max, 3),
-            limit=tol.max_exec_residual_max_us,
-            unit="us",
-            detail="Max per-job execution-time discrepancy after systematic GPIO offset",
-        ),
-        GateResult(
-            name="systematic_offset_us",
-            passed=abs(sys_offset) <= tol.max_systematic_offset_us,
-            observed=round(abs(sys_offset), 3),
-            limit=tol.max_systematic_offset_us,
-            unit="us",
-            detail=f"Mean (C_ext - C_int) = {sys_offset:+.3f} us (GPIO toggle + syscall delta)",
-        ),
-        GateResult(
-            name="period_jitter_p2p_us",
-            passed=p2p_jitter <= tol.max_period_jitter_p2p_us,
-            observed=round(p2p_jitter, 3),
-            limit=tol.max_period_jitter_p2p_us,
-            unit="us",
-            detail="Peak-to-peak external period jitter (non-dropped intervals)",
-        ),
-        GateResult(
-            name="missed_deadlines",
-            passed=(ext_misses <= tol.max_missed_deadlines)
-            and (int_misses <= tol.max_missed_deadlines),
-            observed=float(max(ext_misses, int_misses)),
-            limit=float(tol.max_missed_deadlines),
-            unit="count",
-            detail=f"external={ext_misses}, internal={int_misses}",
-        ),
-        GateResult(
-            name="dropped_edges",
-            passed=dropped <= tol.max_dropped_edges,
-            observed=float(dropped),
-            limit=float(tol.max_dropped_edges),
-            unit="events",
-            detail=f"dropped_edge_events={dropped}, missing_periods={external_report.anomalies.estimated_missing_periods}",
-        ),
-    )
-
+    def at_most(name, value, limit, detail):
+        gates.append(GateResult(name, value is not None and value <= limit,
+                                None if value is None else round(value, 4), limit, detail))
+    gates.append(GateResult("aligned_pairs", len(pairs) >= tol.min_aligned_pairs, len(pairs),
+                            tol.min_aligned_pairs, "matched pulse and job pairs (minimum)"))
+    gates.append(GateResult("alignment_unique", unique, float(unique), 1.0,
+                            "best offset is at least twice as good as any other"))
+    at_most("unmatched_fraction", unmatched / max(1, len(pairs)), tol.max_unmatched_fraction,
+            "pulses without a record plus records without a pulse")
+    at_most("saturated_records", float(saturated), 0.0, "records with a clipped 16-bit field")
+    at_most("sample_period_us", report.sample_period_us, tol.max_sample_period_us,
+            "time resolution of one edge")
+    at_most("clock_drift_ppm", None if drift is None else abs(drift), tol.max_clock_drift_ppm,
+            "board clock against the analyzer")
+    at_most("systematic_offset_us", abs(off), tol.max_systematic_offset_us,
+            f"median pulse width minus recorded execution: {off:+.3f} us")
+    at_most("exec_residual_p99_us", percentile_sorted(res, 99.0), tol.max_exec_residual_p99_us,
+            "after removing the offset and the clock drift")
+    at_most("exec_residual_max_us", res[-1], tol.max_exec_residual_max_us, "same, maximum")
+    at_most("response_residual_p99_us", r_p99, tol.max_response_residual_p99_us,
+            "release edge to job end against the recorded response")
+    at_most("period_jitter_p2p_us", report.period_jitter_p2p_us, tol.max_period_jitter_p2p_us,
+            "dispatch to dispatch")
+    at_most("signal_integrity", float(broken), 0.0,
+            "gaps, overlong pulses, pulses without a release, runts")
+    at_most("missed_deadlines", None if ext_miss is None else float(max(ext_miss, int_miss)), 0.0,
+            f"external {ext_miss}, internal {int_miss}")
     return ReconciliationReport(
-        aligned_pairs=overlap,
-        best_lag_jobs=lag,
-        correlation_r=round(corr_r, 6),
-        clock_drift_ppm=round(drift_ppm, 2),
-        systematic_exec_offset_us=round(sys_offset, 3),
-        exec_residual_mean_us=round(res_mean, 3),
-        exec_residual_p95_us=round(res_p95, 3),
-        exec_residual_p99_us=round(res_p99, 3),
-        exec_residual_max_us=round(res_max, 3),
-        internal_exec_p50_us=round(percentile_sorted(int_sorted, 50.0), 3),
-        internal_exec_p99_us=round(percentile_sorted(int_sorted, 99.0), 3),
-        internal_exec_max_us=round(int_sorted[-1], 3),
-        external_exec_p50_us=round(percentile_sorted(ext_sorted, 50.0), 3),
-        external_exec_p99_us=round(percentile_sorted(ext_sorted, 99.0), 3),
-        external_exec_max_us=round(ext_sorted[-1], 3),
-        internal_misses=int_misses,
-        external_misses=ext_misses,
-        all_gates_passed=all(g.passed for g in gates),
-        gates=gates,
-    )
+        aligned_pairs=len(pairs), lag_jobs=offset, alignment_unique=unique, clock_drift_ppm=drift,
+        systematic_exec_offset_us=round(off, 3),
+        exec_residual_p99_us=round(percentile_sorted(res, 99.0), 3),
+        exec_residual_max_us=round(res[-1], 3),
+        response_offset_us=None if r_off is None else round(r_off, 3),
+        response_residual_p99_us=None if r_p99 is None else round(r_p99, 3),
+        saturated_records=saturated, unmatched_pulses=unmatched, internal_misses=int_miss,
+        external_misses=ext_miss, all_gates_passed=all(g.passed for g in gates), gates=tuple(gates))

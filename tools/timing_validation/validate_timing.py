@@ -80,9 +80,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     pr.add_argument("--hysteresis-v", type=float, default=0.2)
     pr.add_argument("--map-channel", action="append", default=[])
     pr.add_argument("--max-drift-ppm", type=float, default=15_000.0)
-    pr.add_argument("--max-residual-p99-us", type=float, default=5.0)
-    pr.add_argument("--max-residual-max-us", type=float, default=15.0)
+    pr.add_argument("--max-residual-p99-us", type=float, default=1.0)
+    pr.add_argument("--max-residual-max-us", type=float, default=5.0)
     pr.add_argument("--max-jitter-p2p-us", type=float, default=60.0)
+    pr.add_argument("--min-pairs", type=int, default=1000)
     pr.add_argument("--fail-on-gate", action="store_true")
     pr.add_argument("--json-out", default=None)
 
@@ -137,14 +138,18 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     # reconcile
     pulses, _, _ = extract_pulses(cap.channels[args.task_channel])
+    releases = None
+    if args.release_channel:
+        releases = [e.time_s for e in cap.channels[args.release_channel] if e.level == 1]
     int_jobs = load_internal_jobs(args.internal, task_id=args.task_id)
     tol = ToleranceConfig(
         max_clock_drift_ppm=args.max_drift_ppm,
         max_exec_residual_p99_us=args.max_residual_p99_us,
         max_exec_residual_max_us=args.max_residual_max_us,
         max_period_jitter_p2p_us=args.max_jitter_p2p_us,
+        min_aligned_pairs=args.min_pairs,
     )
-    rec = reconcile_external_vs_internal(pulses, ext_rep, int_jobs, tolerances=tol)
+    rec = reconcile_external_vs_internal(pulses, ext_rep, int_jobs, releases_s=releases, tolerances=tol)
     payload = {"external": asdict(ext_rep), "reconciliation": asdict(rec)}
     if args.json_out:
         Path(args.json_out).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")

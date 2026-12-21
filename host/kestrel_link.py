@@ -3,6 +3,8 @@
 
     python3 host/kestrel_link.py status [--secs N]      print decoded STATUS frames
     python3 host/kestrel_link.py record OUT.bin --secs N raw capture (decode later with `decode`)
+                                     [--mark] change the control work at irregular times, so that an
+                                     external capture can be aligned with the log
     python3 host/kestrel_link.py decode IN.bin           summarize a raw capture
     python3 host/kestrel_link.py cmd NAME [args...]      send one command, print replies
 
@@ -12,6 +14,7 @@ bootloader-reset request) and never 2400 (ROM boot-mode request).
 import argparse
 import glob
 import os
+import random
 import struct
 import sys
 import time
@@ -224,11 +227,21 @@ class Link:
         return None
 
 
+def mark_schedule(secs, seed=1):
+    """(time, control work units) alternating between 24 and the default 20 at irregular times."""
+    rng, t, out = random.Random(seed), 1.0, []
+    while t < secs - 1.0:
+        out += [(t, 24), (t + rng.uniform(0.1, 0.5), 20)]
+        t += rng.uniform(1.0, 3.0)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("action")
     ap.add_argument("args", nargs="*")
     ap.add_argument("--secs", type=float, default=3.0)
+    ap.add_argument("--mark", action="store_true")
     a = ap.parse_args()
     if a.action == "status":
         lk = Link()
@@ -245,7 +258,11 @@ def main():
         lk = Link()
         with open(a.args[0], "wb") as f:
             end = time.time() + a.secs
+            marks = mark_schedule(a.secs) if a.mark else []
+            start = time.time()
             while time.time() < end:
+                if marks and time.time() - start >= marks[0][0]:
+                    lk.send("set_work", struct.pack("<BH", 0, marks.pop(0)[1]))
                 d = lk.ser.read(16384)
                 if d:
                     f.write(d)
