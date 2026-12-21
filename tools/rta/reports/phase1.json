@@ -1,0 +1,438 @@
+{
+ "model": "phase1",
+ "title": "Phase 1 benchmark",
+ "generated_by": "tools/rta/rta_analyze.py report",
+ "input_kind": "measured high-water marks x margin, plus assumed interrupt costs",
+ "proven_wcet": false,
+ "nominal": {
+  "margin": 1.25,
+  "extra_interrupts": [],
+  "tasks": [
+   {
+    "task": "control",
+    "priority": 7,
+    "critical": true,
+    "D_us": 1000.0,
+    "observed_max_exec_us": 181.3,
+    "C_us": 226.6,
+    "B_us": 23.7,
+    "own_us": 245.0,
+    "tasks_us": 0.0,
+    "timer_us": 246.3,
+    "irq_us": 87.9,
+    "R_us": 602.9,
+    "within_deadline_if_inputs_hold": true,
+    "reason": "within deadline if the inputs hold"
+   },
+   {
+    "task": "safety",
+    "priority": 6,
+    "critical": true,
+    "D_us": 2000.0,
+    "observed_max_exec_us": 49.0,
+    "C_us": 61.2,
+    "B_us": 23.7,
+    "own_us": 79.6,
+    "tasks_us": 279.0,
+    "timer_us": 246.3,
+    "irq_us": 87.9,
+    "R_us": 716.5,
+    "within_deadline_if_inputs_hold": true,
+    "reason": "within deadline if the inputs hold"
+   },
+   {
+    "task": "sensor",
+    "priority": 5,
+    "critical": true,
+    "D_us": 2000.0,
+    "observed_max_exec_us": 65.1,
+    "C_us": 81.4,
+    "B_us": 23.7,
+    "own_us": 99.8,
+    "tasks_us": 392.5,
+    "timer_us": 246.3,
+    "irq_us": 106.0,
+    "R_us": 868.4,
+    "within_deadline_if_inputs_hold": true,
+    "reason": "within deadline if the inputs hold"
+   },
+   {
+    "task": "comms",
+    "priority": 3,
+    "critical": false,
+    "D_us": 10000.0,
+    "observed_max_exec_us": 819.2,
+    "C_us": 1024.1,
+    "B_us": 23.7,
+    "own_us": 1042.5,
+    "tasks_us": 1610.6,
+    "timer_us": 422.2,
+    "irq_us": 286.7,
+    "R_us": 3385.6,
+    "within_deadline_if_inputs_hold": true,
+    "reason": "within deadline if the inputs hold"
+   },
+   {
+    "task": "health",
+    "priority": 2,
+    "critical": false,
+    "D_us": 100000.0,
+    "observed_max_exec_us": 2333.9,
+    "C_us": 2917.4,
+    "B_us": 23.7,
+    "own_us": 2935.8,
+    "tasks_us": 5102.9,
+    "timer_us": 914.9,
+    "irq_us": 763.5,
+    "R_us": 9740.7,
+    "within_deadline_if_inputs_hold": true,
+    "reason": "within deadline if the inputs hold"
+   }
+  ],
+  "all_conditionally_ok": true,
+  "critical_conditionally_ok": true,
+  "verdict": "CONDITIONALLY SCHEDULABLE, assuming every job executes for at most 1.25 x its observed maximum, kernel overheads stay below 1.25 x theirs, and interrupt costs and rates stay within the assumed ones. Not a guarantee: no WCET is known"
+ },
+ "observed_maxima_no_margin": {
+  "margin": 1.0,
+  "extra_interrupts": [],
+  "tasks": [
+   {
+    "task": "control",
+    "priority": 7,
+    "critical": true,
+    "D_us": 1000.0,
+    "observed_max_exec_us": 181.3,
+    "C_us": 181.3,
+    "B_us": 19.2,
+    "own_us": 196.2,
+    "tasks_us": 0.0,
+    "timer_us": 207.2,
+    "irq_us": 87.9,
+    "R_us": 510.6,
+    "within_deadline_if_inputs_hold": true,
+    "reason": "within deadline if the inputs hold"
+   },
+   {
+    "task": "safety",
+    "priority": 6,
+    "critical": true,
+    "D_us": 2000.0,
+    "observed_max_exec_us": 49.0,
+    "C_us": 49.0,
+    "B_us": 19.2,
+    "own_us": 63.9,
+    "tasks_us": 223.9,
+    "timer_us": 207.2,
+    "irq_us": 87.9,
+    "R_us": 602.1,
+    "within_deadline_if_inputs_hold": true,
+    "reason": "within deadline if the inputs hold"
+   },
+   {
+    "task": "sensor",
+    "priority": 5,
+    "critical": true,
+    "D_us": 2000.0,
+    "observed_max_exec_us": 65.1,
+    "C_us": 65.1,
+    "B_us": 19.2,
+    "own_us": 80.1,
+    "tasks_us": 315.5,
+    "timer_us": 207.2,
+    "irq_us": 87.9,
+    "R_us": 709.9,
+    "within_deadline_if_inputs_hold": true,
+    "reason": "within deadline if the inputs hold"
+   },
+   {
+    "task": "comms",
+    "priority": 3,
+    "critical": false,
+    "D_us": 10000.0,
+    "observed_max_exec_us": 819.2,
+    "C_us": 819.2,
+    "B_us": 19.2,
+    "own_us": 834.2,
+    "tasks_us": 647.1,
+    "timer_us": 236.8,
+    "irq_us": 180.8,
+    "R_us": 1918.1,
+    "within_deadline_if_inputs_hold": true,
+    "reason": "within deadline if the inputs hold"
+   },
+   {
+    "task": "health",
+    "priority": 2,
+    "critical": false,
+    "D_us": 100000.0,
+    "observed_max_exec_us": 2333.9,
+    "C_us": 2333.9,
+    "B_us": 19.2,
+    "own_us": 2348.8,
+    "tasks_us": 3226.3,
+    "timer_us": 621.7,
+    "irq_us": 550.4,
+    "R_us": 6766.4,
+    "within_deadline_if_inputs_hold": true,
+    "reason": "within deadline if the inputs hold"
+   }
+  ],
+  "all_conditionally_ok": true,
+  "critical_conditionally_ok": true,
+  "verdict": "CONDITIONALLY SCHEDULABLE, assuming every job executes for at most 1 x its observed maximum, kernel overheads stay below 1 x theirs, and interrupt costs and rates stay within the assumed ones. Not a guarantee: no WCET is known"
+ },
+ "sensitivity": {
+  "unit": "factor on the observed maximum execution time; kernel overheads at the model margin",
+  "all_tasks": 2.111,
+  "all_tasks_critical_deadlines_only": 2.769,
+  "one_task_at_a_time": {
+   "control": 2.883,
+   "safety": 13.345,
+   "sensor": 10.343,
+   "comms": 4.864,
+   "health": 13.938
+  },
+  "assumed_interrupt_cost": 4.186,
+  "kernel_overhead_on_top_of_margin": 2.279
+ },
+ "empty_timer_interrupt": {
+  "charged_per_interrupt_us": 35.2,
+  "R_us_default_and_single": {
+   "control": [
+    602.9,
+    567.8
+   ],
+   "safety": [
+    716.5,
+    681.3
+   ],
+   "sensor": [
+    868.4,
+    833.2
+   ],
+   "comms": [
+    3385.6,
+    3350.5
+   ],
+   "health": [
+    9740.7,
+    9670.4
+   ]
+  },
+  "all_tasks_growth_limit_single": 2.132
+ },
+ "with_error_interrupts": {
+  "host_rx_error": {
+   "margin": {
+    "margin": 1.25,
+    "extra_interrupts": [
+     "host_rx_error"
+    ],
+    "tasks": [
+     {
+      "task": "control",
+      "priority": 7,
+      "critical": true,
+      "D_us": 1000.0,
+      "observed_max_exec_us": 181.3,
+      "C_us": 226.6,
+      "B_us": 23.7,
+      "own_us": 245.0,
+      "tasks_us": 0.0,
+      "timer_us": 246.3,
+      "irq_us": 317.3,
+      "R_us": 832.3,
+      "within_deadline_if_inputs_hold": true,
+      "reason": "within deadline if the inputs hold"
+     },
+     {
+      "task": "safety",
+      "priority": 6,
+      "critical": true,
+      "D_us": 2000.0,
+      "observed_max_exec_us": 49.0,
+      "C_us": 61.2,
+      "B_us": 23.7,
+      "own_us": 79.6,
+      "tasks_us": 279.0,
+      "timer_us": 246.3,
+      "irq_us": 365.0,
+      "R_us": 993.6,
+      "within_deadline_if_inputs_hold": true,
+      "reason": "within deadline if the inputs hold"
+     },
+     {
+      "task": "sensor",
+      "priority": 5,
+      "critical": true,
+      "D_us": 2000.0,
+      "observed_max_exec_us": 65.1,
+      "C_us": 81.4,
+      "B_us": 23.7,
+      "own_us": 99.8,
+      "tasks_us": 671.5,
+      "timer_us": 281.5,
+      "irq_us": 588.1,
+      "R_us": 1664.6,
+      "within_deadline_if_inputs_hold": true,
+      "reason": "within deadline if the inputs hold"
+     },
+     {
+      "task": "comms",
+      "priority": 3,
+      "critical": false,
+      "D_us": 10000.0,
+      "observed_max_exec_us": 819.2,
+      "C_us": 1024.1,
+      "B_us": 23.7,
+      "own_us": 1042.5,
+      "tasks_us": 3221.2,
+      "timer_us": 774.1,
+      "irq_us": 2505.8,
+      "R_us": 7567.3,
+      "within_deadline_if_inputs_hold": true,
+      "reason": "within deadline if the inputs hold"
+     },
+     {
+      "task": "health",
+      "priority": 2,
+      "critical": false,
+      "D_us": 100000.0,
+      "observed_max_exec_us": 2333.9,
+      "C_us": 2917.4,
+      "B_us": 23.7,
+      "own_us": 2935.8,
+      "tasks_us": 20411.5,
+      "timer_us": 3553.9,
+      "irq_us": 13032.5,
+      "R_us": 39957.4,
+      "within_deadline_if_inputs_hold": true,
+      "reason": "within deadline if the inputs hold"
+     }
+    ],
+    "all_conditionally_ok": true,
+    "critical_conditionally_ok": true,
+    "verdict": "CONDITIONALLY SCHEDULABLE, assuming every job executes for at most 1.25 x its observed maximum, kernel overheads stay below 1.25 x theirs, and interrupt costs and rates stay within the assumed ones (including: host_rx_error). Not a guarantee: no WCET is known"
+   },
+   "no_margin": {
+    "margin": 1.0,
+    "extra_interrupts": [
+     "host_rx_error"
+    ],
+    "tasks": [
+     {
+      "task": "control",
+      "priority": 7,
+      "critical": true,
+      "D_us": 1000.0,
+      "observed_max_exec_us": 181.3,
+      "C_us": 181.3,
+      "B_us": 19.2,
+      "own_us": 196.2,
+      "tasks_us": 0.0,
+      "timer_us": 207.2,
+      "irq_us": 261.2,
+      "R_us": 683.9,
+      "within_deadline_if_inputs_hold": true,
+      "reason": "within deadline if the inputs hold"
+     },
+     {
+      "task": "safety",
+      "priority": 6,
+      "critical": true,
+      "D_us": 2000.0,
+      "observed_max_exec_us": 49.0,
+      "C_us": 49.0,
+      "B_us": 19.2,
+      "own_us": 63.9,
+      "tasks_us": 223.9,
+      "timer_us": 207.2,
+      "irq_us": 317.3,
+      "R_us": 831.5,
+      "within_deadline_if_inputs_hold": true,
+      "reason": "within deadline if the inputs hold"
+     },
+     {
+      "task": "sensor",
+      "priority": 5,
+      "critical": true,
+      "D_us": 2000.0,
+      "observed_max_exec_us": 65.1,
+      "C_us": 65.1,
+      "B_us": 19.2,
+      "own_us": 80.1,
+      "tasks_us": 315.5,
+      "timer_us": 207.2,
+      "irq_us": 365.0,
+      "R_us": 987.0,
+      "within_deadline_if_inputs_hold": true,
+      "reason": "within deadline if the inputs hold"
+     },
+     {
+      "task": "comms",
+      "priority": 3,
+      "critical": false,
+      "D_us": 10000.0,
+      "observed_max_exec_us": 819.2,
+      "C_us": 819.2,
+      "B_us": 19.2,
+      "own_us": 834.2,
+      "tasks_us": 1294.2,
+      "timer_us": 355.2,
+      "irq_us": 1261.7,
+      "R_us": 3764.5,
+      "within_deadline_if_inputs_hold": true,
+      "reason": "within deadline if the inputs hold"
+     },
+     {
+      "task": "health",
+      "priority": 2,
+      "critical": false,
+      "D_us": 100000.0,
+      "observed_max_exec_us": 2333.9,
+      "C_us": 2333.9,
+      "B_us": 19.2,
+      "own_us": 2348.8,
+      "tasks_us": 6900.4,
+      "timer_us": 1273.0,
+      "irq_us": 5147.7,
+      "R_us": 15689.1,
+      "within_deadline_if_inputs_hold": true,
+      "reason": "within deadline if the inputs hold"
+     }
+    ],
+    "all_conditionally_ok": true,
+    "critical_conditionally_ok": true,
+    "verdict": "CONDITIONALLY SCHEDULABLE, assuming every job executes for at most 1 x its observed maximum, kernel overheads stay below 1 x theirs, and interrupt costs and rates stay within the assumed ones (including: host_rx_error). Not a guarantee: no WCET is known"
+   }
+  }
+ },
+ "not_shown_schedulable_under": [],
+ "excluded_runs": [
+  {
+   "group": "older kernels",
+   "pattern": "results/(baseline_v\\w+|cmp_kestrel)\\.json",
+   "reason": "recorded before the release fast path (commit 8bc09c8): longest timer interrupt 1,657 to 1,911 cycles, against 1,071 at the same load since",
+   "runs": 6,
+   "not_shown_if_included": "none",
+   "not_shown_if_included_no_margin": "none"
+  },
+  {
+   "group": "interrupt storms",
+   "pattern": "results/storm_kestrel_[1-9]\\d+\\.json",
+   "reason": "up to 300,000 generated interrupts per second, whose time is counted in the job that they hit",
+   "runs": 4,
+   "not_shown_if_included": "control, safety, sensor, comms, health",
+   "not_shown_if_included_no_margin": "sensor, comms, health"
+  },
+  {
+   "group": "overload sweep",
+   "pattern": "results/sweep_kestrel(_swd|_x(?!1\\.json).*)?\\.json",
+   "reason": "work per job multiplied by 2 to 8 on purpose, up to and past the point where tasks miss. sweep_kestrel.json also repeats sweep_kestrel_x1.json",
+   "runs": 10,
+   "not_shown_if_included": "control, safety, sensor, comms, health",
+   "not_shown_if_included_no_margin": "control, safety, sensor, comms, health"
+  }
+ ]
+}

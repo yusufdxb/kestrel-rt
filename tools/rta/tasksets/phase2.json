@@ -1,0 +1,320 @@
+{
+ "spec": {
+  "title": "Phase 2 with the ESP32-S3 link",
+  "app": "apps/phase2/main.c",
+  "clock_hz": 48000000,
+  "margin": 1.25,
+  "unmeasured_cyc": {
+   "timer_isr": 350,
+   "pendsv": 60,
+   "svc": 60,
+   "why": "code outside the instrumented interval. timer_isr: the 116 instructions of kestrel_irq_dispatch and cmp_isr at 3 cycles each. pendsv, svc: exception entry and return plus the assembly prologue and epilogue"
+  },
+  "irq_cost_basis": "Assumed, not measured: instructions listed for the whole call chain (objdump, GCC 13.3) times 3 cycles. The recorded storm runs imply about 1.5 cycles per listed instruction for the shortest handler, including entry and return.",
+  "exec_results": [
+   "results/p2_B1.json",
+   "results/p2_B1r.json",
+   "results/p2_B2.json",
+   "results/p2_F1.json",
+   "results/p2_F10v2.json",
+   "results/p2_F11v2.json",
+   "results/p2_F11v3.json",
+   "results/p2_F12.json",
+   "results/p2_F12v2.json",
+   "results/p2_F2.json",
+   "results/p2_F3.json",
+   "results/p2_F4.json",
+   "results/p2_F4v2.json",
+   "results/p2_F5.json",
+   "results/p2_F5v2.json",
+   "results/p2_F6.json",
+   "results/p2_F7.json",
+   "results/p2_F7b.json",
+   "results/p2_F8.json",
+   "results/p2_F9v2.json",
+   "results/p2_FF1.json",
+   "results/p2_FF10.json",
+   "results/p2_FF11.json",
+   "results/p2_FF12.json",
+   "results/p2_FF2.json",
+   "results/p2_FF3.json",
+   "results/p2_FF4.json",
+   "results/p2_FF5.json",
+   "results/p2_FF6.json",
+   "results/p2_FF7.json",
+   "results/p2_FF7b.json",
+   "results/p2_FF8.json",
+   "results/p2_FF9.json",
+   "results/p2_N2.json",
+   "results/p2_N3.json",
+   "results/p2_N4.json",
+   "results/p2_smoke.json",
+   "results/phase2/B1.json",
+   "results/phase2/B1r.json",
+   "results/phase2/B2.json",
+   "results/phase2/F1.json",
+   "results/phase2/F10v2.json",
+   "results/phase2/F11v2.json",
+   "results/phase2/F11v3.json",
+   "results/phase2/F12.json",
+   "results/phase2/F12v2.json",
+   "results/phase2/F2.json",
+   "results/phase2/F3.json",
+   "results/phase2/F4.json",
+   "results/phase2/F4v2.json",
+   "results/phase2/F5.json",
+   "results/phase2/F5v2.json",
+   "results/phase2/F6.json",
+   "results/phase2/F7.json",
+   "results/phase2/F7b.json",
+   "results/phase2/F8.json",
+   "results/phase2/F9v2.json",
+   "results/phase2/FF1.json",
+   "results/phase2/FF10.json",
+   "results/phase2/FF11.json",
+   "results/phase2/FF12.json",
+   "results/phase2/FF2.json",
+   "results/phase2/FF3.json",
+   "results/phase2/FF4.json",
+   "results/phase2/FF5.json",
+   "results/phase2/FF6.json",
+   "results/phase2/FF7.json",
+   "results/phase2/FF7b.json",
+   "results/phase2/FF8.json",
+   "results/phase2/FF9.json",
+   "results/phase2/N2.json",
+   "results/phase2/N3.json",
+   "results/phase2/N4.json",
+   "results/phase2/smoke.json",
+   "results/phase2/soak_p2.json"
+  ],
+  "exec_results_note": "every recorded run of an image with a link task. The result files do not record which image ran. Order and boot counters come from the files, source changes from the commit history. results/phase2/*.json are second readings of the same runs, a few seconds later",
+  "kernel_results": [],
+  "interrupts": [
+   {
+    "name": "timer",
+    "lines": [
+     "IRQ_LINE_TIMER_CMP"
+    ],
+    "cost_cyc": 0,
+    "enabled": false,
+    "why": "the kernel timer itself, modelled in core.py"
+   },
+   {
+    "name": "timebase_overflow",
+    "lines": [
+     "IRQ_LINE_TIMER_OVF"
+    ],
+    "cost_cyc": 230,
+    "enabled": true,
+    "why": "every 89 s"
+   },
+   {
+    "name": "adc_trigger",
+    "lines": [
+     "IRQ_LINE_ADC_TRIG"
+    ],
+    "cost_cyc": 220,
+    "enabled": true,
+    "why": "GPT2 at the sample rate"
+   },
+   {
+    "name": "adc_scan_end",
+    "lines": [
+     "IRQ_LINE_ADC"
+    ],
+    "cost_cyc": 470,
+    "enabled": true,
+    "why": "one per trigger; J covers a delayed trigger interrupt"
+   },
+   {
+    "name": "host_tx_chunk",
+    "lines": [
+     "IRQ_LINE_DMA_TX",
+     "IRQ_LINE_UART_TEI"
+    ],
+    "cost_cyc": 870,
+    "enabled": true,
+    "why": "DMA end plus transmit end, one pair per chunk of at least one frame"
+   },
+   {
+    "name": "host_rx_error",
+    "lines": [
+     "IRQ_LINE_UART_ERI"
+    ],
+    "cost_cyc": 260,
+    "enabled": false,
+    "why": "SCI9 has no storm guard: a held break or wrong baud rate interrupts once per character. Off by default, so the verdict assumes a healthy host line",
+    "label": "continuous receive errors on the host UART"
+   },
+   {
+    "name": "link_tx_chunk",
+    "lines": [
+     "IRQ_LINE_LINK_DMATX",
+     "IRQ_LINE_LINK_TEI"
+    ],
+    "cost_cyc": 800,
+    "enabled": true,
+    "why": "at most one start per link_task job"
+   },
+   {
+    "name": "link_rx_error",
+    "lines": [
+     "IRQ_LINE_LINK_ERI"
+    ],
+    "cost_cyc": 360,
+    "enabled": false,
+    "why": "break or wrong baud rate from the ESP32-S3, bounded by the storm guard",
+    "label": "receive-error bursts on the ESP32-S3 link"
+   }
+  ],
+  "not_used": {
+   "IRQ_LINE_UART_RXI": "DMA repeat counter reload, once per 32 MB (host) or 64 MB (link)",
+   "IRQ_LINE_LINK_DMARX": "DMA repeat counter reload, once per 32 MB (host) or 64 MB (link)",
+   "IRQ_LINE_STORM": "interrupt generator for the fault campaign, off unless the host commands it"
+  },
+  "excluded_runs": [
+   {
+    "group": "runs before the receive limit",
+    "only_task": "link",
+    "pattern": "results/(?:p2_|phase2/)(B1r?|B2|F\\d+b?|smoke)\\.json",
+    "reason": "link execution time only. B1 to F8 share one boot (counter 27), so one image, and F5 in it shows the unlimited receive loop (24,345 cycles). F12 and smoke precede the change by campaign order. The change (commit 7bbe99c) touched only the link job"
+   },
+   {
+    "group": "N3 and N4 control builds",
+    "only_task": "link",
+    "pattern": "results/(?:p2_|phase2/)N[34]\\.json",
+    "reason": "link execution time only. These builds replace the link job's work: N3 discards frames, N4 burns a fixed 300 us"
+   }
+  ]
+ },
+ "derived": {
+  "tasks": [
+   {
+    "id": 0,
+    "name": "control",
+    "priority": 7,
+    "period_us": 1000,
+    "deadline_us": 1000,
+    "critical": true,
+    "exec_max_cyc": 11393,
+    "exec_basis": "results/p2_FF12.json"
+   },
+   {
+    "id": 1,
+    "name": "safety",
+    "priority": 6,
+    "period_us": 2000,
+    "deadline_us": 2000,
+    "critical": true,
+    "exec_max_cyc": 2811,
+    "exec_basis": "results/p2_F5v2.json"
+   },
+   {
+    "id": 2,
+    "name": "sensor",
+    "priority": 5,
+    "period_us": 2000,
+    "deadline_us": 2000,
+    "critical": true,
+    "exec_max_cyc": 2977,
+    "exec_basis": "results/p2_F12v2.json"
+   },
+   {
+    "id": 3,
+    "name": "comms",
+    "priority": 3,
+    "period_us": 10000,
+    "deadline_us": 10000,
+    "critical": false,
+    "exec_max_cyc": 52897,
+    "exec_basis": "results/p2_FF11.json"
+   },
+   {
+    "id": 4,
+    "name": "health",
+    "priority": 2,
+    "period_us": 100000,
+    "deadline_us": 100000,
+    "critical": false,
+    "exec_max_cyc": 136769,
+    "exec_basis": "results/p2_F11v3.json"
+   },
+   {
+    "id": 5,
+    "name": "logger",
+    "priority": 1,
+    "period_us": 0,
+    "deadline_us": 0,
+    "critical": false
+   },
+   {
+    "id": 6,
+    "name": "link",
+    "priority": 4,
+    "period_us": 5000,
+    "deadline_us": 5000,
+    "critical": false,
+    "exec_max_cyc": 15741,
+    "exec_basis": "results/p2_FF5.json"
+   }
+  ],
+  "mutexes": [],
+  "kernel_max_cyc": {
+   "alarm": 1197,
+   "pendsv": 1114,
+   "svc": 535,
+   "latency": 649
+  },
+  "kernel_max_source": {
+   "alarm": "results/p2_F4v2.json",
+   "pendsv": "results/p2_FF5.json",
+   "svc": "results/p2_F4.json",
+   "latency": "results/p2_N4.json"
+  },
+  "constants": {
+   "supervisor_period_us": 5000,
+   "adc_sample_hz": 2000,
+   "link_baud": 1000000,
+   "link_err_storm": 32,
+   "link_period_us": 5000,
+   "frame_overhead_bytes": 10,
+   "host_baud": 460800
+  },
+  "interrupt_lines": {
+   "IRQ_LINE_ADC": "KPRIO_DEVICE",
+   "IRQ_LINE_ADC_TRIG": "KPRIO_DEVICE",
+   "IRQ_LINE_STORM": "KPRIO_STORM",
+   "IRQ_LINE_LINK_ERI": "KPRIO_DEVICE",
+   "IRQ_LINE_LINK_TEI": "KPRIO_DEVICE",
+   "IRQ_LINE_LINK_DMATX": "KPRIO_DEVICE",
+   "IRQ_LINE_LINK_DMARX": "KPRIO_DEVICE",
+   "IRQ_LINE_UART_RXI": "KPRIO_DEVICE",
+   "IRQ_LINE_UART_ERI": "KPRIO_DEVICE",
+   "IRQ_LINE_UART_TEI": "KPRIO_DEVICE",
+   "IRQ_LINE_DMA_TX": "KPRIO_DEVICE",
+   "IRQ_LINE_TIMER_OVF": "KPRIO_TIMER",
+   "IRQ_LINE_TIMER_CMP": "KPRIO_TIMER"
+  },
+  "reviewed_source": {
+   "apps/phase2/main.c": "37d6e4d59bf83f93",
+   "arch/armv7m/context_switch.S": "f792eefc8470b0fa",
+   "arch/armv7m/cpu.h": "222b4ab2df593f80",
+   "drivers/adc/adc.c": "5366f4de6fb7018c",
+   "drivers/icu/icu.c": "c85bbd7078b7760d",
+   "drivers/timer/gpt.c": "4e30a642e9353d6c",
+   "drivers/uart/sci1_link.c": "0491ed06829f4e6c",
+   "drivers/uart/sci_uart.c": "7d57d69a2df8dd5c",
+   "kernel/ipc/flags.c": "f026e1f09c3f2e5d",
+   "kernel/ipc/mutex.c": "5ba295dfdf2814e3",
+   "kernel/kernel_priv.h": "1393ae4df59fb1ae",
+   "kernel/scheduler/sched.c": "535d24a5ae420e96",
+   "kernel/syscall.c": "74bea2340ca0824e",
+   "kernel/task/task.c": "7d60de246b34882f",
+   "kernel/time/timebase.c": "a5c6cf73cefdbee6",
+   "kernel/watchdog/supervisor.c": "dd5972d08f779225",
+   "link/link_task.c": "f157b59766d00a64",
+   "trace/telemetry.c": "69456335fd339cd8"
+  }
+ }
+}

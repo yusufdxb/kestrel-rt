@@ -3,6 +3,7 @@
 #include "drivers/wdt/wdt.h"
 #include "kernel/kernel_priv.h"
 #include "kernel/time/timebase.h"
+#include "kernel/timing_pins.h"
 #include "trace/trace.h"
 
 #define XPSR_THUMB       0x01000000u
@@ -126,6 +127,7 @@ void kestrel_start(void)
     g_k.current = &s_boot_tcb;
     k_supervisor_init();
     kmpu_init();
+    kpin_init();
     g_k.started = true;
     k_recompute_alarm(now);
     k_start_first((uint32_t *)&s_boot_stack[64]);

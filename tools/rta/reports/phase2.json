@@ -1,0 +1,696 @@
+{
+ "model": "phase2",
+ "title": "Phase 2 with the ESP32-S3 link",
+ "generated_by": "tools/rta/rta_analyze.py report",
+ "input_kind": "measured high-water marks x margin, plus assumed interrupt costs",
+ "proven_wcet": false,
+ "nominal": {
+  "margin": 1.25,
+  "extra_interrupts": [],
+  "tasks": [
+   {
+    "task": "control",
+    "priority": 7,
+    "critical": true,
+    "D_us": 1000.0,
+    "observed_max_exec_us": 237.4,
+    "C_us": 296.7,
+    "B_us": 47.2,
+    "own_us": 327.0,
+    "tasks_us": 0.0,
+    "timer_us": 307.8,
+    "irq_us": 139.4,
+    "R_us": 821.4,
+    "within_deadline_if_inputs_hold": true,
+    "reason": "within deadline if the inputs hold"
+   },
+   {
+    "task": "safety",
+    "priority": 6,
+    "critical": true,
+    "D_us": 2000.0,
+    "observed_max_exec_us": 58.6,
+    "C_us": 73.2,
+    "B_us": 47.2,
+    "own_us": 103.5,
+    "tasks_us": 372.4,
+    "timer_us": 307.8,
+    "irq_us": 149.2,
+    "R_us": 980.1,
+    "within_deadline_if_inputs_hold": true,
+    "reason": "within deadline if the inputs hold"
+   },
+   {
+    "task": "sensor",
+    "priority": 5,
+    "critical": true,
+    "D_us": 2000.0,
+    "observed_max_exec_us": 62.0,
+    "C_us": 77.5,
+    "B_us": 47.2,
+    "own_us": 107.8,
+    "tasks_us": 893.8,
+    "timer_us": 346.3,
+    "irq_us": 204.4,
+    "R_us": 1599.5,
+    "within_deadline_if_inputs_hold": true,
+    "reason": "within deadline if the inputs hold"
+   },
+   {
+    "task": "link",
+    "priority": 4,
+    "critical": false,
+    "D_us": 5000.0,
+    "observed_max_exec_us": 327.9,
+    "C_us": 409.9,
+    "B_us": 47.2,
+    "own_us": 440.2,
+    "tasks_us": 1721.7,
+    "timer_us": 461.8,
+    "irq_us": 297.3,
+    "R_us": 2968.2,
+    "within_deadline_if_inputs_hold": true,
+    "reason": "within deadline if the inputs hold"
+   },
+   {
+    "task": "comms",
+    "priority": 3,
+    "critical": false,
+    "D_us": 10000.0,
+    "observed_max_exec_us": 1102.0,
+    "C_us": 1377.5,
+    "B_us": 47.2,
+    "own_us": 1407.8,
+    "tasks_us": 6206.8,
+    "timer_us": 1077.4,
+    "irq_us": 813.5,
+    "R_us": 9552.7,
+    "within_deadline_if_inputs_hold": true,
+    "reason": "within deadline if the inputs hold"
+   },
+   {
+    "task": "health",
+    "priority": 2,
+    "critical": false,
+    "D_us": 100000.0,
+    "observed_max_exec_us": 2849.4,
+    "C_us": 3561.7,
+    "B_us": 47.2,
+    "own_us": 3592.0,
+    "tasks_us": 61280.2,
+    "timer_us": 8350.0,
+    "irq_us": 6303.8,
+    "R_us": 79573.1,
+    "within_deadline_if_inputs_hold": true,
+    "reason": "within deadline if the inputs hold"
+   }
+  ],
+  "all_conditionally_ok": true,
+  "critical_conditionally_ok": true,
+  "verdict": "CONDITIONALLY SCHEDULABLE, assuming every job executes for at most 1.25 x its observed maximum, kernel overheads stay below 1.25 x theirs, and interrupt costs and rates stay within the assumed ones. Not a guarantee: no WCET is known"
+ },
+ "observed_maxima_no_margin": {
+  "margin": 1.0,
+  "extra_interrupts": [],
+  "tasks": [
+   {
+    "task": "control",
+    "priority": 7,
+    "critical": true,
+    "D_us": 1000.0,
+    "observed_max_exec_us": 237.4,
+    "C_us": 237.4,
+    "B_us": 38.0,
+    "own_us": 261.8,
+    "tasks_us": 0.0,
+    "timer_us": 257.8,
+    "irq_us": 121.2,
+    "R_us": 678.9,
+    "within_deadline_if_inputs_hold": true,
+    "reason": "within deadline if the inputs hold"
+   },
+   {
+    "task": "safety",
+    "priority": 6,
+    "critical": true,
+    "D_us": 2000.0,
+    "observed_max_exec_us": 58.6,
+    "C_us": 58.6,
+    "B_us": 38.0,
+    "own_us": 83.0,
+    "tasks_us": 298.7,
+    "timer_us": 257.8,
+    "irq_us": 139.4,
+    "R_us": 816.9,
+    "within_deadline_if_inputs_hold": true,
+    "reason": "within deadline if the inputs hold"
+   },
+   {
+    "task": "sensor",
+    "priority": 5,
+    "critical": true,
+    "D_us": 2000.0,
+    "observed_max_exec_us": 62.0,
+    "C_us": 62.0,
+    "B_us": 38.0,
+    "own_us": 86.5,
+    "tasks_us": 418.5,
+    "timer_us": 257.8,
+    "irq_us": 149.2,
+    "R_us": 950.0,
+    "within_deadline_if_inputs_hold": true,
+    "reason": "within deadline if the inputs hold"
+   },
+   {
+    "task": "link",
+    "priority": 4,
+    "critical": false,
+    "D_us": 5000.0,
+    "observed_max_exec_us": 327.9,
+    "C_us": 327.9,
+    "B_us": 38.0,
+    "own_us": 352.4,
+    "tasks_us": 840.5,
+    "timer_us": 290.1,
+    "irq_us": 204.4,
+    "R_us": 1725.4,
+    "within_deadline_if_inputs_hold": true,
+    "reason": "within deadline if the inputs hold"
+   },
+   {
+    "task": "comms",
+    "priority": 3,
+    "critical": false,
+    "D_us": 10000.0,
+    "observed_max_exec_us": 1102.0,
+    "C_us": 1102.0,
+    "B_us": 38.0,
+    "own_us": 1126.5,
+    "tasks_us": 2612.2,
+    "timer_us": 515.7,
+    "irq_us": 435.6,
+    "R_us": 4728.0,
+    "within_deadline_if_inputs_hold": true,
+    "reason": "within deadline if the inputs hold"
+   },
+   {
+    "task": "health",
+    "priority": 2,
+    "critical": false,
+    "D_us": 100000.0,
+    "observed_max_exec_us": 2849.4,
+    "C_us": 2849.4,
+    "B_us": 38.0,
+    "own_us": 2873.8,
+    "tasks_us": 11448.5,
+    "timer_us": 1643.7,
+    "irq_us": 1434.8,
+    "R_us": 17438.8,
+    "within_deadline_if_inputs_hold": true,
+    "reason": "within deadline if the inputs hold"
+   }
+  ],
+  "all_conditionally_ok": true,
+  "critical_conditionally_ok": true,
+  "verdict": "CONDITIONALLY SCHEDULABLE, assuming every job executes for at most 1 x its observed maximum, kernel overheads stay below 1 x theirs, and interrupt costs and rates stay within the assumed ones. Not a guarantee: no WCET is known"
+ },
+ "sensitivity": {
+  "unit": "factor on the observed maximum execution time; kernel overheads at the model margin",
+  "all_tasks": 1.278,
+  "all_tasks_critical_deadlines_only": 1.875,
+  "one_task_at_a_time": {
+   "control": 1.309,
+   "safety": 1.733,
+   "sensor": 1.706,
+   "comms": 1.378,
+   "health": 1.747,
+   "link": 1.465
+  },
+  "assumed_interrupt_cost": 1.178,
+  "kernel_overhead_on_top_of_margin": 1.05
+ },
+ "empty_timer_interrupt": {
+  "charged_per_interrupt_us": 38.5,
+  "R_us_default_and_single": {
+   "control": [
+    821.4,
+    764.8
+   ],
+   "safety": [
+    980.1,
+    941.6
+   ],
+   "sensor": [
+    1599.5,
+    1542.9
+   ],
+   "link": [
+    2968.2,
+    2929.7
+   ],
+   "comms": [
+    9552.7,
+    9471.2
+   ],
+   "health": [
+    79573.1,
+    69561.4
+   ]
+  },
+  "all_tasks_growth_limit_single": 1.293
+ },
+ "with_error_interrupts": {
+  "host_rx_error": {
+   "margin": {
+    "margin": 1.25,
+    "extra_interrupts": [
+     "host_rx_error"
+    ],
+    "tasks": [
+     {
+      "task": "control",
+      "priority": 7,
+      "critical": true,
+      "D_us": 1000.0,
+      "observed_max_exec_us": 237.4,
+      "C_us": 296.7,
+      "B_us": 47.2,
+      "own_us": 327.0,
+      "tasks_us": 0.0,
+      "timer_us": 346.3,
+      "irq_us": 446.2,
+      "R_us": 1166.7,
+      "within_deadline_if_inputs_hold": false,
+      "reason": "bound exceeds deadline"
+     },
+     {
+      "task": "safety",
+      "priority": 6,
+      "critical": true,
+      "D_us": 2000.0,
+      "observed_max_exec_us": 58.6,
+      "C_us": 73.2,
+      "B_us": 47.2,
+      "own_us": 103.5,
+      "tasks_us": 744.9,
+      "timer_us": 346.3,
+      "irq_us": 701.7,
+      "R_us": 1943.5,
+      "within_deadline_if_inputs_hold": true,
+      "reason": "within deadline if the inputs hold"
+     },
+     {
+      "task": "sensor",
+      "priority": 5,
+      "critical": true,
+      "D_us": 2000.0,
+      "observed_max_exec_us": 62.0,
+      "C_us": 77.5,
+      "B_us": 47.2,
+      "own_us": 107.8,
+      "tasks_us": 1787.6,
+      "timer_us": 500.2,
+      "irq_us": 1284.2,
+      "R_us": 3727.0,
+      "within_deadline_if_inputs_hold": false,
+      "reason": "bound exceeds deadline"
+     },
+     {
+      "task": "link",
+      "priority": 4,
+      "critical": false,
+      "D_us": 5000.0,
+      "observed_max_exec_us": 327.9,
+      "C_us": 409.9,
+      "B_us": 47.2,
+      "R_us": null,
+      "within_deadline_if_inputs_hold": false,
+      "reason": "overutilized at this priority (load 1.04)"
+     },
+     {
+      "task": "comms",
+      "priority": 3,
+      "critical": false,
+      "D_us": 10000.0,
+      "observed_max_exec_us": 1102.0,
+      "C_us": 1377.5,
+      "B_us": 47.2,
+      "R_us": null,
+      "within_deadline_if_inputs_hold": false,
+      "reason": "overutilized at this priority (load 1.19)"
+     },
+     {
+      "task": "health",
+      "priority": 2,
+      "critical": false,
+      "D_us": 100000.0,
+      "observed_max_exec_us": 2849.4,
+      "C_us": 3561.7,
+      "B_us": 47.2,
+      "R_us": null,
+      "within_deadline_if_inputs_hold": false,
+      "reason": "overutilized at this priority (load 1.23)"
+     }
+    ],
+    "all_conditionally_ok": false,
+    "critical_conditionally_ok": false,
+    "verdict": "NOT SHOWN SCHEDULABLE, assuming every job executes for at most 1.25 x its observed maximum, kernel overheads stay below 1.25 x theirs, and interrupt costs and rates stay within the assumed ones (including: host_rx_error). Not a guarantee: no WCET is known"
+   },
+   "no_margin": {
+    "margin": 1.0,
+    "extra_interrupts": [
+     "host_rx_error"
+    ],
+    "tasks": [
+     {
+      "task": "control",
+      "priority": 7,
+      "critical": true,
+      "D_us": 1000.0,
+      "observed_max_exec_us": 237.4,
+      "C_us": 237.4,
+      "B_us": 38.0,
+      "own_us": 261.8,
+      "tasks_us": 0.0,
+      "timer_us": 257.8,
+      "irq_us": 387.5,
+      "R_us": 945.1,
+      "within_deadline_if_inputs_hold": true,
+      "reason": "within deadline if the inputs hold"
+     },
+     {
+      "task": "safety",
+      "priority": 6,
+      "critical": true,
+      "D_us": 2000.0,
+      "observed_max_exec_us": 58.6,
+      "C_us": 58.6,
+      "B_us": 38.0,
+      "own_us": 83.0,
+      "tasks_us": 597.3,
+      "timer_us": 290.1,
+      "irq_us": 610.6,
+      "R_us": 1619.0,
+      "within_deadline_if_inputs_hold": true,
+      "reason": "within deadline if the inputs hold"
+     },
+     {
+      "task": "sensor",
+      "priority": 5,
+      "critical": true,
+      "D_us": 2000.0,
+      "observed_max_exec_us": 62.0,
+      "C_us": 62.0,
+      "B_us": 38.0,
+      "own_us": 86.5,
+      "tasks_us": 717.2,
+      "timer_us": 290.1,
+      "irq_us": 654.0,
+      "R_us": 1785.7,
+      "within_deadline_if_inputs_hold": true,
+      "reason": "within deadline if the inputs hold"
+     },
+     {
+      "task": "link",
+      "priority": 4,
+      "critical": false,
+      "D_us": 5000.0,
+      "observed_max_exec_us": 327.9,
+      "C_us": 327.9,
+      "B_us": 38.0,
+      "own_us": 352.4,
+      "tasks_us": 1681.1,
+      "timer_us": 419.0,
+      "irq_us": 1300.4,
+      "R_us": 3790.9,
+      "within_deadline_if_inputs_hold": true,
+      "reason": "within deadline if the inputs hold"
+     },
+     {
+      "task": "comms",
+      "priority": 3,
+      "critical": false,
+      "D_us": 10000.0,
+      "observed_max_exec_us": 1102.0,
+      "C_us": 1102.0,
+      "B_us": 38.0,
+      "R_us": null,
+      "within_deadline_if_inputs_hold": false,
+      "reason": "overutilized at this priority (load 1.03)"
+     },
+     {
+      "task": "health",
+      "priority": 2,
+      "critical": false,
+      "D_us": 100000.0,
+      "observed_max_exec_us": 2849.4,
+      "C_us": 2849.4,
+      "B_us": 38.0,
+      "R_us": null,
+      "within_deadline_if_inputs_hold": false,
+      "reason": "overutilized at this priority (load 1.06)"
+     }
+    ],
+    "all_conditionally_ok": false,
+    "critical_conditionally_ok": true,
+    "verdict": "NOT SHOWN SCHEDULABLE, assuming every job executes for at most 1 x its observed maximum, kernel overheads stay below 1 x theirs, and interrupt costs and rates stay within the assumed ones (including: host_rx_error). Not a guarantee: no WCET is known"
+   }
+  },
+  "link_rx_error": {
+   "margin": {
+    "margin": 1.25,
+    "extra_interrupts": [
+     "link_rx_error"
+    ],
+    "tasks": [
+     {
+      "task": "control",
+      "priority": 7,
+      "critical": true,
+      "D_us": 1000.0,
+      "observed_max_exec_us": 237.4,
+      "C_us": 296.7,
+      "B_us": 47.2,
+      "own_us": 327.0,
+      "tasks_us": 0.0,
+      "timer_us": 346.3,
+      "irq_us": 924.4,
+      "R_us": 1644.9,
+      "within_deadline_if_inputs_hold": false,
+      "reason": "bound exceeds deadline"
+     },
+     {
+      "task": "safety",
+      "priority": 6,
+      "critical": true,
+      "D_us": 2000.0,
+      "observed_max_exec_us": 58.6,
+      "C_us": 73.2,
+      "B_us": 47.2,
+      "own_us": 103.5,
+      "tasks_us": 1117.3,
+      "timer_us": 461.8,
+      "irq_us": 989.4,
+      "R_us": 2719.1,
+      "within_deadline_if_inputs_hold": false,
+      "reason": "bound exceeds deadline"
+     },
+     {
+      "task": "sensor",
+      "priority": 5,
+      "critical": true,
+      "D_us": 2000.0,
+      "observed_max_exec_us": 62.0,
+      "C_us": 77.5,
+      "B_us": 47.2,
+      "own_us": 107.8,
+      "tasks_us": 1787.6,
+      "timer_us": 500.2,
+      "irq_us": 1049.8,
+      "R_us": 3492.6,
+      "within_deadline_if_inputs_hold": false,
+      "reason": "bound exceeds deadline"
+     },
+     {
+      "task": "link",
+      "priority": 4,
+      "critical": false,
+      "D_us": 5000.0,
+      "observed_max_exec_us": 327.9,
+      "C_us": 409.9,
+      "B_us": 47.2,
+      "own_us": 440.2,
+      "tasks_us": 3141.2,
+      "timer_us": 769.6,
+      "irq_us": 1495.4,
+      "R_us": 5893.6,
+      "within_deadline_if_inputs_hold": false,
+      "reason": "bound exceeds deadline"
+     },
+     {
+      "task": "comms",
+      "priority": 3,
+      "critical": false,
+      "D_us": 10000.0,
+      "observed_max_exec_us": 1102.0,
+      "C_us": 1377.5,
+      "B_us": 47.2,
+      "own_us": 1407.8,
+      "tasks_us": 11366.4,
+      "timer_us": 1962.4,
+      "irq_us": 2897.5,
+      "R_us": 17681.4,
+      "within_deadline_if_inputs_hold": false,
+      "reason": "bound exceeds deadline"
+     },
+     {
+      "task": "health",
+      "priority": 2,
+      "critical": false,
+      "D_us": 100000.0,
+      "observed_max_exec_us": 2849.4,
+      "C_us": 3561.7,
+      "B_us": 47.2,
+      "R_us": null,
+      "within_deadline_if_inputs_hold": false,
+      "reason": "overutilized at this priority (load 1.03)"
+     }
+    ],
+    "all_conditionally_ok": false,
+    "critical_conditionally_ok": false,
+    "verdict": "NOT SHOWN SCHEDULABLE, assuming every job executes for at most 1.25 x its observed maximum, kernel overheads stay below 1.25 x theirs, and interrupt costs and rates stay within the assumed ones (including: link_rx_error). Not a guarantee: no WCET is known"
+   },
+   "no_margin": {
+    "margin": 1.0,
+    "extra_interrupts": [
+     "link_rx_error"
+    ],
+    "tasks": [
+     {
+      "task": "control",
+      "priority": 7,
+      "critical": true,
+      "D_us": 1000.0,
+      "observed_max_exec_us": 237.4,
+      "C_us": 237.4,
+      "B_us": 38.0,
+      "own_us": 261.8,
+      "tasks_us": 0.0,
+      "timer_us": 290.1,
+      "irq_us": 901.7,
+      "R_us": 1491.5,
+      "within_deadline_if_inputs_hold": false,
+      "reason": "bound exceeds deadline"
+     },
+     {
+      "task": "safety",
+      "priority": 6,
+      "critical": true,
+      "D_us": 2000.0,
+      "observed_max_exec_us": 58.6,
+      "C_us": 58.6,
+      "B_us": 38.0,
+      "own_us": 83.0,
+      "tasks_us": 597.3,
+      "timer_us": 290.1,
+      "irq_us": 934.2,
+      "R_us": 1942.6,
+      "within_deadline_if_inputs_hold": true,
+      "reason": "within deadline if the inputs hold"
+     },
+     {
+      "task": "sensor",
+      "priority": 5,
+      "critical": true,
+      "D_us": 2000.0,
+      "observed_max_exec_us": 62.0,
+      "C_us": 62.0,
+      "B_us": 38.0,
+      "own_us": 86.5,
+      "tasks_us": 1135.8,
+      "timer_us": 386.8,
+      "irq_us": 989.4,
+      "R_us": 2636.3,
+      "within_deadline_if_inputs_hold": false,
+      "reason": "bound exceeds deadline"
+     },
+     {
+      "task": "link",
+      "priority": 4,
+      "critical": false,
+      "D_us": 5000.0,
+      "observed_max_exec_us": 327.9,
+      "C_us": 327.9,
+      "B_us": 38.0,
+      "own_us": 352.4,
+      "tasks_us": 1681.1,
+      "timer_us": 419.0,
+      "irq_us": 1072.5,
+      "R_us": 3562.9,
+      "within_deadline_if_inputs_hold": true,
+      "reason": "within deadline if the inputs hold"
+     },
+     {
+      "task": "comms",
+      "priority": 3,
+      "critical": false,
+      "D_us": 10000.0,
+      "observed_max_exec_us": 1102.0,
+      "C_us": 1102.0,
+      "B_us": 38.0,
+      "own_us": 1126.5,
+      "tasks_us": 4140.7,
+      "timer_us": 773.5,
+      "irq_us": 1625.4,
+      "R_us": 7704.0,
+      "within_deadline_if_inputs_hold": true,
+      "reason": "within deadline if the inputs hold"
+     },
+     {
+      "task": "health",
+      "priority": 2,
+      "critical": false,
+      "D_us": 100000.0,
+      "observed_max_exec_us": 2849.4,
+      "C_us": 2849.4,
+      "B_us": 38.0,
+      "own_us": 2873.8,
+      "tasks_us": 16064.6,
+      "timer_us": 2256.0,
+      "irq_us": 3691.5,
+      "R_us": 24923.9,
+      "within_deadline_if_inputs_hold": true,
+      "reason": "within deadline if the inputs hold"
+     }
+    ],
+    "all_conditionally_ok": false,
+    "critical_conditionally_ok": false,
+    "verdict": "NOT SHOWN SCHEDULABLE, assuming every job executes for at most 1 x its observed maximum, kernel overheads stay below 1 x theirs, and interrupt costs and rates stay within the assumed ones (including: link_rx_error). Not a guarantee: no WCET is known"
+   }
+  }
+ },
+ "not_shown_schedulable_under": [
+  "continuous receive errors on the host UART (`host_rx_error`): control, sensor, link, comms, health",
+  "receive-error bursts on the ESP32-S3 link (`link_rx_error`): control, safety, sensor, link, comms, health"
+ ],
+ "excluded_runs": [
+  {
+   "group": "runs before the receive limit",
+   "only_task": "link",
+   "pattern": "results/(?:p2_|phase2/)(B1r?|B2|F\\d+b?|smoke)\\.json",
+   "reason": "link execution time only. B1 to F8 share one boot (counter 27), so one image, and F5 in it shows the unlimited receive loop (24,345 cycles). F12 and smoke precede the change by campaign order. The change (commit 7bbe99c) touched only the link job",
+   "runs": 28,
+   "not_shown_if_included": "comms, health",
+   "not_shown_if_included_no_margin": "none"
+  },
+  {
+   "group": "N3 and N4 control builds",
+   "only_task": "link",
+   "pattern": "results/(?:p2_|phase2/)N[34]\\.json",
+   "reason": "link execution time only. These builds replace the link job's work: N3 discards frames, N4 burns a fixed 300 us",
+   "runs": 4,
+   "not_shown_if_included": "health",
+   "not_shown_if_included_no_margin": "none"
+  }
+ ]
+}

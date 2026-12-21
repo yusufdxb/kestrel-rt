@@ -9,7 +9,9 @@ Arduino bootloader and will be accepted and started by it:
   4. no heap/libc allocation symbols are linked (malloc, free, _sbrk, calloc, realloc).
 Uses only the toolchain's readelf/objdump output (no Python ELF dependency).
 """
+import os
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -21,8 +23,15 @@ FORBIDDEN = {"malloc", "free", "_sbrk", "calloc", "realloc", "_malloc_r", "_free
 
 
 def tool(name):
+    env_tc = os.environ.get("TOOLCHAIN")
+    if env_tc:
+        return f"{env_tc}{name}"
     tc = Path.home() / ".local/opt/arm-gnu-toolchain-13.3.rel1-x86_64-arm-none-eabi/bin"
-    return str(tc / f"arm-none-eabi-{name}")
+    candidate = tc / f"arm-none-eabi-{name}"
+    if candidate.exists():
+        return str(candidate)
+    found = shutil.which(f"arm-none-eabi-{name}")
+    return found if found else str(candidate)
 
 
 def main(elf):

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+No change to the default firmware images (byte-identical for benchmark, phase2 and inversion).
+- Conditional response-time analysis (`tools/rta/`, no WCET) with source-checked task models, and a host simulation of the real scheduler.
+- Found: one empty timer interrupt per 5 ms supervisor period. The default kernel is unchanged; an experimental fix
+  (`KESTREL_EXP_SINGLE_ALARM`) is off by default and has not run on hardware.
+- Host tests for mutex, scheduler, timebase, supervisor and task creation; mutation check; CI.
+- Optional GPIO timing marks and tools for external timing measurement. No external measurement yet.
+
 ## phase2-go-v1.0 (2026-09-30)
 Publication release. No runtime behavior changed relative to the validated Phase 2 images (RA4M1
 `kestrel.bin` sha256 `14c04cb3...8cb` is rebuilt byte for byte; ESP32-S3 `KestrelBridge.bin`

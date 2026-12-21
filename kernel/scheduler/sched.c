@@ -12,6 +12,7 @@
 #include "kernel/kernel_priv.h"
 #include "kernel/khist.h"
 #include "kernel/time/timebase.h"
+#include "kernel/timing_pins.h"
 #include "safety/fault/fault.h"
 #include "trace/trace.h"
 
@@ -136,6 +137,9 @@ void k_release_locked(ktcb_t *t, uint64_t now)
         trace_emit_locked(TE_OVERRUN, t->id, sat16((uint32_t)skipped));
     }
     t->job_exec = 0u;
+    if (t->id == 0u) {
+        kpin_set(KPIN_RELEASE);
+    }
     trace_emit_locked(TE_RELEASE, t->id, sat16(lat));
     if (t->state == KS_BLOCKED && t->wait == KW_PERIOD) {
         k_make_ready(t);
@@ -145,6 +149,9 @@ void k_release_locked(ktcb_t *t, uint64_t now)
 void k_job_end_locked(ktcb_t *t, uint64_t now)
 {
     uint32_t cyc = kcycles();
+    if (t->id == 0u) {
+        kpin_clear(KPIN_CONTROL);
+    }
     uint32_t exec = t->job_exec + (cyc - t->switched_in);
     t->run_cycles += cyc - t->switched_in;
     t->switched_in = cyc;
@@ -159,6 +166,7 @@ void k_job_end_locked(ktcb_t *t, uint64_t now)
         if (!t->deadline_flagged) {
             t->deadline_flagged = true;
             t->deadline_misses++;
+            kpin_set(KPIN_MISS);
             trace_emit_locked(TE_DEADLINE_MISS, t->id, (uint16_t)t->jobs);
         }
     }
@@ -254,6 +262,7 @@ void k_alarm_isr(void)
 {
     uint32_t c0 = kcycles();
     kcrit_t s = kcrit_enter();
+    kpin_set(KPIN_ISR);
     KPROF(0);
     uint64_t now = kt_now();
     KPROF(1);
@@ -265,6 +274,14 @@ void k_alarm_isr(void)
         /* One pass: process due tasks and compute the next alarm. Tasks whose cached next_event is
          * in the future cost one 64-bit compare. */
         uint64_t next = g_k.next_supervisor;
+#ifdef KESTREL_EXP_SINGLE_ALARM
+        /* Experimental, not run on hardware (docs/EMPTY_TIMER_INTERRUPT.md). A supervisor time that
+         * is already due must not be a candidate for the next alarm: it lies in the past, so the
+         * alarm would be pended at once. The supervisor branch below supplies the new time. */
+        if (now >= next) {
+            next = KNO_TIME;
+        }
+#endif
         for (uint32_t i = 0; i < g_k.ntasks; i++) {
             ktcb_t *t = &g_k.tcb[i];
             if (now >= t->next_event) {
@@ -282,6 +299,9 @@ void k_alarm_isr(void)
                         t->release_lat = lat;
                         if (lat > t->max_release_lat) {
                             t->max_release_lat = lat;
+                        }
+                        if (i == 0u) {
+                            kpin_set(KPIN_RELEASE);
                         }
                         t->releases++;
                         t->job_active = true;
@@ -314,6 +334,7 @@ void k_alarm_isr(void)
                     if (t->job_active && !t->deadline_flagged && now >= t->abs_deadline) {
                         t->deadline_flagged = true;
                         t->deadline_misses++;
+                        kpin_set(KPIN_MISS);
                         trace_emit_locked(TE_DEADLINE_MISS, t->id, (uint16_t)t->jobs);
                     }
                     if (t->state == KS_BLOCKED && now >= t->wake_at) {
@@ -363,6 +384,7 @@ void k_alarm_isr(void)
         }
     }
 #endif
+    kpin_clear(KPIN_ISR | KPIN_RELEASE | KPIN_MISS);
     kcrit_exit(s);
     uint32_t dt = kcycles() - c0;
     KPROF(6);
@@ -415,6 +437,9 @@ uint32_t *kestrel_sched_switch(uint32_t *old_sp)
 #endif
     }
     kmpu_switch(next);
+    if (next->id == 0u && next->job_active) {
+        kpin_set(KPIN_CONTROL);
+    }
     g_k.current = next;
     uint32_t dt = kcycles() - c0;
     g_k.last_sched_cycles = dt;

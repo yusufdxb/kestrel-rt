@@ -34,10 +34,10 @@ including interrupts that hit it), response time (completion minus ideal release
 Exact on-target maxima and counters are in every status frame.
 
 ## Schedulability analysis
-`host/sched_analysis.py`: Liu & Layland and hyperbolic bounds (sufficient only; failing them proves nothing)
-and exact response-time analysis with per-job kernel overhead, ISR interference and blocking. RTA is exact
-for the model, so a disagreement with hardware means the model misses a term. Comparison with measured
-behaviour around the failure boundary: docs/BENCHMARKS.md.
+[SCHEDULABILITY_ANALYSIS.md](SCHEDULABILITY_ANALYSIS.md) (`tools/rta/`) bounds response times under the condition
+that execution times stay within 1.25 times the observed maxima. No WCET is known, so it is not a guarantee.
+`host/sched_analysis.py` is the older model behind the overload comparison in docs/BENCHMARKS.md; it leaves out
+timer interrupts of lower priority tasks.
 
 ## Mutex protocol choice
 `KMUTEX_PLAIN` exists to demonstrate unbounded inversion. The production protocol is the immediate priority
