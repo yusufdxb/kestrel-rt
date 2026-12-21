@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    name: Host C Tests (ASan/UBSan/TSan)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run host C tests
+        run: make host-test
+
+  rta-and-timing-tools:
+    name: RTA & External Timing Validation Tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run RTA unit & regression tests
+        run: python3 -m unittest discover -s tools/rta -v
+      - name: Verify Phase 1, Phase 2, and F12 storm-guard RTA gates
+        run: |
+          python3 tools/rta/rta_analyze.py --model tools/rta/tasksets/kestrel_phase1.json --sensitivity --verify-sweep results/sweep_kestrel.json --markdown --fail-unschedulable
+          python3 tools/rta/rta_analyze.py --model tools/rta/tasksets/kestrel_phase2.json --sensitivity --markdown --fail-unschedulable
+          python3 tools/rta/rta_analyze.py --model tools/rta/tasksets/kestrel_phase2.json --enable-irq sci1_eri_storm_guarded --markdown --fail-unschedulable
+          python3 tools/rta/rta_analyze.py --model tools/rta/tasksets/kestrel_inversion.json --markdown --fail-unschedulable
+      - name: Run external timing validation tests
+        run: python3 -m unittest discover -s tools/timing_validation -v
+
+  lint-and-firmware:
+    name: Static Analysis & ARM Cortex-M4F Firmware Build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ARM toolchain, cppcheck, clang-format, pyelftools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-arm-none-eabi \
+            binutils-arm-none-eabi \
+            cppcheck \
+            clang-format \
+            python3-elftools
+      - name: Run static analysis and format check
+        run: make lint
+      - name: Build Phase 1 benchmark firmware + image gate
+        run: TOOLCHAIN=arm-none-eabi- make APP=benchmark
+      - name: Build Phase 2 split-criticality firmware + image gate
+        run: TOOLCHAIN=arm-none-eabi- make APP=phase2
+      - name: Build priority-inversion demo firmware + image gate
+        run: TOOLCHAIN=arm-none-eabi- make APP=inversion

@@ -53,9 +53,11 @@ The RA4M1 runs six tasks: control (1 ms), safety (2 ms) and sensor (2 ms) are cr
 | Latency comparison | Kestrel, FreeRTOS, Zephyr, superloop | Same workload and board |
 | Fault isolation | Second soak; separate 15,000 malformed-frame test | Physical board, ESP32-S3 fork |
 | Link cost | +3.3 us at control p99 | Physical board |
+| Schedulability (RTA) | Exact fixed-priority RTA, IPCP blocking, 0/11 false-safe on sweep | Analytical (`tools/rta/`, MBET inputs) |
+| External GPIO timing | Saleae/sigrok/Rigol parsers + internal DWT reconciliation gates | Synthetic tests (ready for January hardware capture) |
 | Control workload | Synthetic task set | Physical board |
 
-Per-component evidence is in [docs/VALIDATION.md](docs/VALIDATION.md).
+Per-component evidence is in [docs/VALIDATION.md](docs/VALIDATION.md), [docs/SCHEDULABILITY_ANALYSIS.md](docs/SCHEDULABILITY_ANALYSIS.md) and [docs/EXTERNAL_TIMING_VALIDATION.md](docs/EXTERNAL_TIMING_VALIDATION.md).
 
 ## Limitations
 
@@ -68,6 +70,8 @@ Per-component evidence is in [docs/VALIDATION.md](docs/VALIDATION.md).
 ## Documentation
 
 - [docs/RESULTS.md](docs/RESULTS.md): headline figures, latency comparison, soak, fault and ESP32-S3 campaign results, failures found.
+- [docs/SCHEDULABILITY_ANALYSIS.md](docs/SCHEDULABILITY_ANALYSIS.md): exact fixed-priority RTA, IPCP blocking, ISR/storm sensitivity and breakdown utilization (`tools/rta/`).
+- [docs/EXTERNAL_TIMING_VALIDATION.md](docs/EXTERNAL_TIMING_VALIDATION.md): external logic-analyzer/oscilloscope capture & internal-trace reconciliation tooling (`tools/timing_validation/`, ready for January hardware capture).
 - [docs/VALIDATION.md](docs/VALIDATION.md): evidence per component, design decisions, open questions.
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): build, flash, reproduce, repository layout, license notes.
 - [docs/SPEC.md](docs/SPEC.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/SCHEDULER.md](docs/SCHEDULER.md), [docs/CONTEXT_SWITCH.md](docs/CONTEXT_SWITCH.md), [docs/MEMORY.md](docs/MEMORY.md), [docs/FAULT_HANDLING.md](docs/FAULT_HANDLING.md), [docs/DRIVERS.md](docs/DRIVERS.md): design of each subsystem.
