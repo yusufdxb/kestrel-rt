@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 if __package__ in (None, ""):
@@ -21,6 +22,7 @@ from tools.rta import core, model  # noqa: E402
 NAMES = ("phase1", "phase2", "inversion")
 REPORTS = Path(__file__).resolve().parent / "reports"
 DOC = model.ROOT / "docs/SCHEDULABILITY_ANALYSIS.md"
+INTERRUPT_DOC = model.ROOT / "docs/EMPTY_TIMER_INTERRUPT.md"
 US = 48.0
 
 
@@ -29,11 +31,12 @@ def us(cycles):
 
 
 def verdict(ok: bool, margin: float, irqs: tuple) -> str:
-    """The only wording this tool uses for a result. It never says WCET or guaranteed."""
+    """The only wording this tool uses for a result."""
     given = (f"every job executes for at most {margin:g} x its observed maximum, kernel overheads stay "
              f"below {margin:g} x theirs, and interrupt costs and rates stay within the assumed ones")
     extra = f" (including: {', '.join(irqs)})" if irqs else ""
-    return f"SCHEDULABLE ASSUMING {given}{extra}" if ok else f"NOT SHOWN SCHEDULABLE assuming {given}{extra}"
+    head = "CONDITIONALLY SCHEDULABLE" if ok else "NOT SHOWN SCHEDULABLE"
+    return f"{head}, assuming {given}{extra}. Not a guarantee: no WCET is known"
 
 
 def analyze(m: dict, margin: float, enable: tuple) -> dict:
@@ -42,11 +45,11 @@ def analyze(m: dict, margin: float, enable: tuple) -> dict:
     rows = [{"task": r.name, "priority": r.prio, "critical": r.critical, "D_us": us(r.D),
              "observed_max_exec_us": us(observed[r.name]), "C_us": us(r.C), "B_us": us(r.B),
              **{f"{k}_us": us(v) for k, v in r.terms.items()},
-             "R_us": us(r.R), "meets_deadline": r.ok, "reason": r.reason} for r in results]
+             "R_us": us(r.R), "within_deadline_if_inputs_hold": r.ok, "reason": r.reason} for r in results]
     crit = [r for r in results if r.critical]
     return {"margin": margin, "extra_interrupts": list(enable), "tasks": rows,
-            "all_ok": all(r.ok for r in results),
-            "critical_ok": all(r.ok for r in crit) if crit else None,
+            "all_conditionally_ok": all(r.ok for r in results),
+            "critical_conditionally_ok": all(r.ok for r in crit) if crit else None,
             "verdict": verdict(all(r.ok for r in results), margin, enable)}
 
 
@@ -69,6 +72,20 @@ def sensitivity(m: dict) -> dict:
         "assumed_interrupt_cost": core.largest_factor(lambda f: core.scale_irqs(base, f)),
         "kernel_overhead_on_top_of_margin": core.largest_factor(lambda f: core.scale_kernel(base, f)),
     }
+
+
+def empty_interrupt_cost(m: dict) -> dict:
+    """The same model with one timer interrupt per supervisor period (experimental build)."""
+    base = model.build(m)
+    single = replace(base, kernel=replace(base.kernel, supervisor_alarms=1))
+    after = {r.name: r.R for r in core.analyze(single)}
+    unit = model.build(m, exec_margin=1.0)
+    unit = replace(unit, kernel=single.kernel)
+    return {"charged_per_interrupt_us": us(base.kernel.alarm),
+            "R_us_default_and_single": {r.name: [us(r.R), us(after[r.name])]
+                                        for r in core.analyze(base)},
+            "all_tasks_growth_limit_single": core.largest_factor(
+                lambda f: core.scale_tasks(unit, f))}
 
 
 def against_hardware(names=("phase1", "phase2")) -> dict:
@@ -139,13 +156,36 @@ def against_sweep() -> dict:
                                         and t["max_response_us"] > t["bound_us"] for t in flat)}
 
 
+def not_shown(run: dict) -> str:
+    return ", ".join(t["task"] for t in run["tasks"] if not t["within_deadline_if_inputs_hold"]) or "none"
+
+
+def exceptions(m: dict, margin: float) -> list[str]:
+    """Error conditions under which the verdict does not hold. Always printed with it."""
+    out = []
+    for q in m["spec"]["interrupts"]:
+        if not q["enabled"] and q["cost_cyc"]:
+            r = analyze(m, margin, (q["name"],))
+            if not r["all_conditionally_ok"]:
+                out.append(f"{q['label']} (`{q['name']}`): {not_shown(r)}")
+    return out
+
+
 def make_report(name: str) -> dict:
     m = model.load(name)
     out = {"model": name, "title": m["spec"]["title"], "generated_by": "tools/rta/rta_analyze.py report",
            "input_kind": "measured high-water marks x margin, plus assumed interrupt costs",
+           "proven_wcet": False,
            "nominal": analyze(m, m["spec"]["margin"], ()),
            "observed_maxima_no_margin": analyze(m, 1.0, ()),
-           "sensitivity": sensitivity(m), "with_error_interrupts": {}}
+           "sensitivity": sensitivity(m), "empty_timer_interrupt": empty_interrupt_cost(m), "with_error_interrupts": {}}
+    out["not_shown_schedulable_under"] = exceptions(m, m["spec"]["margin"])
+    out["excluded_runs"] = [{
+        **g, "runs": len(model.group_runs(m["spec"], g["group"])),
+        "not_shown_if_included": not_shown(analyze(model.with_group(m, g["group"]),
+                                                   m["spec"]["margin"], ())),
+        "not_shown_if_included_no_margin": not_shown(analyze(model.with_group(m, g["group"]), 1.0, ()))}
+        for g in m["spec"]["excluded_runs"]]
     for q in m["spec"]["interrupts"]:
         if not q["enabled"] and q["cost_cyc"]:
             out["with_error_interrupts"][q["name"]] = {
@@ -156,29 +196,44 @@ def make_report(name: str) -> dict:
 
 def table(rep: dict) -> str:
     f = lambda v: "-" if v is None else f"{v:g}"  # noqa: E731
-    lines = [f"### {rep['title']}", "", rep["nominal"]["verdict"] + ".", "",
-             "| Task | Prio | D | observed max C | C used | B | bound R | R/D | R, no margin | C growth limit |",
-             "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    s = rep["sensitivity"]
+    lines = [f"### {rep['title']}", "", rep["nominal"]["verdict"] + ".", ""]
+    if rep["not_shown_schedulable_under"]:
+        lines += ["**Not shown schedulable** (tasks without a bound inside their deadline) under:", "",
+                  *(f"- {x}" for x in rep["not_shown_schedulable_under"]), ""]
+    lines += ["How much an input may grow before the verdict fails, the others staying as modelled:", "",
+              "| Kernel overhead, beyond its margin | Assumed interrupt costs | All execution times, from "
+              "observed maximum | Same, critical deadlines only |", "|---:|---:|---:|---:|",
+              f"| {s['kernel_overhead_on_top_of_margin']:.2f}x | {s['assumed_interrupt_cost']:.2f}x | "
+              f"{s['all_tasks']:.2f}x | " + (f"{s['all_tasks_critical_deadlines_only']:.2f}x |"
+                                           if s["all_tasks_critical_deadlines_only"] else "- |"), "",
+              "| Task | Prio | D | observed max C | C used | B | bound R | R/D | R, no margin | C growth limit |",
+              "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     plain = {t["task"]: t for t in rep["observed_maxima_no_margin"]["tasks"]}
     for t in rep["nominal"]["tasks"]:
         ratio = "-" if t["R_us"] is None else f"{100 * t['R_us'] / t['D_us']:.0f}%"
         lines.append(f"| {t['task']} | {t['priority']} | {f(t['D_us'])} | {f(t['observed_max_exec_us'])} | "
                      f"{f(t['C_us'])} | {f(t['B_us'])} | {f(t['R_us'])} | {ratio} | "
-                     f"{f(plain[t['task']]['R_us'])} | "
-                     f"{rep['sensitivity']['one_task_at_a_time'][t['task']]:.2f}x |")
-    s = rep["sensitivity"]
-    lines += ["", f"All tasks together can grow to {s['all_tasks']:.2f}x their observed maxima before a "
-              "deadline can be missed" + (
-                  f" ({s['all_tasks_critical_deadlines_only']:.2f}x counting critical tasks only)"
-                  if s["all_tasks_critical_deadlines_only"] else "")
-              + f". Assumed interrupt costs can grow {s['assumed_interrupt_cost']:.2f}x; kernel overheads "
-              f"{s['kernel_overhead_on_top_of_margin']:.2f}x beyond the margin."]
-    for name, r in rep["with_error_interrupts"].items():
-        def fails(x):
-            return ", ".join(t["task"] for t in x["tasks"] if not t["meets_deadline"]) or "none"
-        lines += ["", f"With `{name}` at its maximum rate, tasks not shown to meet their deadline: "
-                  f"{fails(r['margin'])} (with margin); {fails(r['no_margin'])} (without)."]
+                     f"{f(plain[t['task']]['R_us'])} | {s['one_task_at_a_time'][t['task']]:.2f}x |")
+    if rep["excluded_runs"]:
+        lines += ["", "Recorded runs left out of the inputs, and what including them would change:", "",
+                  "| Runs | Why left out | Not shown if included, margin 1.25 | margin 1 |", "|---|---|---|---|"]
+        lines += [f"| {g['group']} ({g['runs']}) | {g['reason']} | {g['not_shown_if_included']} | "
+                  f"{g['not_shown_if_included_no_margin']} |" for g in rep["excluded_runs"]]
     return "\n".join(lines)
+
+
+def interrupt_table(reps: dict) -> str:
+    rows = ["| Task | " + " | ".join(f"{reps[n]['title']}: default | single" for n in ("phase1", "phase2"))
+            + " |", "|---|---:|---:|---:|---:|"]
+    cost = {n: reps[n]["empty_timer_interrupt"] for n in ("phase1", "phase2")}
+    for t in cost["phase2"]["R_us_default_and_single"]:
+        cells = [f"{v:g}" for n in cost
+                 for v in cost[n]["R_us_default_and_single"].get(t, [None, None]) if v is not None]
+        rows.append(f"| {t} | " + " | ".join(cells if len(cells) == 4 else ["-", "-", *cells]) + " |")
+    grow = [f"{x:.2f}x" for n in cost for x in (reps[n]["sensitivity"]["all_tasks"],
+                                              cost[n]["all_tasks_growth_limit_single"])]
+    return "\n".join([*rows, "| growth limit, all tasks | " + " | ".join(grow) + " |"])
 
 
 def hardware_text(h: dict) -> str:
@@ -187,10 +242,10 @@ def hardware_text(h: dict) -> str:
     lines = [f"Runs compared: {runs['runs']} ({runs['pairs_checked']} task and run pairs with a bound, "
              f"{runs['pairs_without_bound']} without). Responses above the bound: {len(runs['violations'])}.",
              f"Largest observed response divided by its bound: {ratio}.", "",
-             f"Overload sweep: tasks predicted to meet their deadline that missed: "
+             f"Overload sweep: tasks the model put within their deadline that missed: "
              f"{sweep['predicted_ok_but_missed']}; responses above the bound: "
              f"{sweep['response_above_bound']}.", "",
-             "| Work scale | predicted to meet deadline | missed on the board |", "|---:|---|---|"]
+             "| Work scale | within deadline by the model | missed on the board |", "|---:|---|---|"]
     for r in sweep["steps"]:
         if "tasks" not in r:
             lines.append(f"| {r['scale']:g} | {r['note']} | |")
@@ -208,12 +263,17 @@ def outputs() -> dict:
     files = {REPORTS / f"{n}.json": json.dumps(r, indent=1) + "\n" for n, r in reps.items()}
     files[REPORTS / "hardware_comparison.json"] = json.dumps(hw, indent=1) + "\n"
     blocks = {"TABLES": "\n\n".join(table(r) for r in reps.values()), "HARDWARE": hardware_text(hw)}
-    doc = DOC.read_text(encoding="utf-8")
+    files[DOC] = fill(DOC, blocks)
+    files[INTERRUPT_DOC] = fill(INTERRUPT_DOC, {"COST": interrupt_table(reps)})
+    return files
+
+
+def fill(path: Path, blocks: dict) -> str:
+    doc = path.read_text(encoding="utf-8")
     for key, text in blocks.items():
         a, b = f"<!-- BEGIN {key} -->", f"<!-- END {key} -->"
         doc = doc[:doc.index(a) + len(a)] + "\n" + text + "\n" + doc[doc.index(b):]
-    files[DOC] = doc
-    return files
+    return doc
 
 
 def main(argv=None) -> int:
@@ -232,8 +292,12 @@ def main(argv=None) -> int:
     if a.cmd == "show":
         m = model.load(a.model)
         r = analyze(m, a.margin or m["spec"]["margin"], tuple(a.enable_irq))
+        r["not_shown_schedulable_under"] = exceptions(m, r["margin"])
         print(json.dumps(r, indent=1))
-        return 1 if a.fail_unschedulable and not r["all_ok"] else 0
+        print(r["verdict"])
+        for x in r["not_shown_schedulable_under"]:
+            print("NOT SHOWN SCHEDULABLE under " + x.replace("`", ""))
+        return 1 if a.fail_unschedulable and not r["all_conditionally_ok"] else 0
     if a.cmd == "report":
         stale = []
         for path, text in outputs().items():

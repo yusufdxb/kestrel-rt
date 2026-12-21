@@ -91,6 +91,9 @@ SWD without halting (at high load the telemetry task is starved by design). `res
   the load; the watchdog does not intervene because the critical tasks still vote. Recovery needs a reset.
 
 ### Theory vs hardware (Kestrel)
+"WCET" in this section means the longest execution observed in that step, not a proven worst case. A corrected
+analysis is in [SCHEDULABILITY_ANALYSIS.md](SCHEDULABILITY_ANALYSIS.md).
+
 `host/sched_analysis.py` with per-step measured WCETs (`results/sweep_kestrel.json`):
 - RTA predicted the failing tasks in the same priority order the board showed (health, comms, sensor, safety).
 - No false-safe prediction: RTA never declared a load schedulable at which a miss was then observed.

@@ -16,7 +16,8 @@ What is specific to this kernel:
   - The supervisor runs inside the timer interrupt on its own period, and each run is followed by
     one empty timer interrupt: k_alarm_isr() computes the next alarm from the old, already expired
     supervisor time, so the alarm is pended again at once. Every recorded run shows it (1.2 timer
-    interrupts per 1 ms control job, i.e. one extra per 5 ms). SUPERVISOR_ALARMS counts both.
+    interrupts per 1 ms control job, i.e. one extra per 5 ms). supervisor_alarms counts both; it is
+    1 for the experimental KESTREL_EXP_SINGLE_ALARM build.
   - KMUTEX_CEILING is immediate priority ceiling: blocking is one critical section. A job that
     suspends itself n times can be blocked once per resumption, so n + 1 times.
   - Self-suspension is treated as execution (suspension-oblivious analysis, which is safe).
@@ -31,7 +32,6 @@ import math
 from dataclasses import dataclass, field, replace
 
 MAX_ITER = 1_000_000
-SUPERVISOR_ALARMS = 2
 
 
 class ModelError(ValueError):
@@ -90,6 +90,7 @@ class Kernel:
     svc: int = 0  # longest system call, entry to exit (interrupts masked)
     latency: int = 0  # extra delay before a pending timer interrupt is taken
     supervisor_T: int = 0
+    supervisor_alarms: int = 2  # timer interrupts per supervisor period
 
 
 @dataclass(frozen=True)
@@ -187,7 +188,7 @@ def response(s: System, t: Task) -> Result:
             # The wake-up instant drifts within the job, by at most the deadline.
             timer += u.n_susp * ceil_div(w + u.D, u.T) if u.n_susp else 0
         if k.supervisor_T:
-            timer += SUPERVISOR_ALARMS * ceil_div(w, k.supervisor_T)
+            timer += k.supervisor_alarms * ceil_div(w, k.supervisor_T)
         return {
             "tasks": sum(ceil_div(w + u.J, u.T) * cost[u.name] for u in hp),
             "timer": timer * k.alarm,
@@ -196,7 +197,7 @@ def response(s: System, t: Task) -> Result:
 
     load = sum(cost[u.name] / u.T for u in hp) + own / t.T + sum(q.utilization() for q in s.irqs)
     load += sum(((2 if u.D < u.T else 1) + u.n_susp) * k.alarm / u.T for u in periodic)
-    load += SUPERVISOR_ALARMS * k.alarm / k.supervisor_T if k.supervisor_T else 0.0
+    load += k.supervisor_alarms * k.alarm / k.supervisor_T if k.supervisor_T else 0.0
     w = max(1, blocking + own)
     for _ in range(MAX_ITER):
         d = demand(w)
@@ -204,7 +205,7 @@ def response(s: System, t: Task) -> Result:
         if nxt == w:
             r = w + t.J
             ok = r <= t.D
-            why = "meets deadline" if ok else "deadline can be missed"
+            why = "within deadline if the inputs hold" if ok else "bound exceeds deadline"
             return result(r, ok, why, blocking, {"own": own, **d})
         w = nxt
         if w + t.J > t.D and load >= 1.0:

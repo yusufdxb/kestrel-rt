@@ -2,8 +2,9 @@
 
 ## Unreleased
 No change to the default firmware images (byte-identical for benchmark, phase2 and inversion).
-- Response-time analysis (`tools/rta/`) with source-checked task models, and a host simulation of the real scheduler.
-- Found: the kernel takes one empty timer interrupt per 5 ms supervisor period. Documented, not changed.
+- Conditional response-time analysis (`tools/rta/`, no WCET) with source-checked task models, and a host simulation of the real scheduler.
+- Found: one empty timer interrupt per 5 ms supervisor period. The default kernel is unchanged; an experimental fix
+  (`KESTREL_EXP_SINGLE_ALARM`) is off by default and has not run on hardware.
 - Host tests for mutex, scheduler, timebase, supervisor and task creation; mutation check; CI.
 - Optional GPIO timing marks and tools for external timing measurement. No external measurement yet.
 

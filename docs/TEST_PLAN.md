@@ -21,7 +21,7 @@ Linux host; **pending** = not yet executed. Nothing is marked HW without a resul
 | test_timebase_stress, test_xlink_stress | sequence and clock wraps, session eviction, rate limit under overload |
 | kernel_sim | not a test by itself: runs the real scheduler on simulated hardware for `tools/rta` |
 
-`make mutation-test` breaks 26 lines of kernel, supervisor, timebase, stack and link source, one at a time, and
+`make mutation-test` breaks 30 lines of kernel, supervisor, timebase, stack and link source, one at a time, and
 requires a test to fail for each.
 Static analysis: `scripts/lint.sh` (cppcheck warning/performance/portability, clang-format): clean.
 Deliberate faults in the injector carry justified inline suppressions.

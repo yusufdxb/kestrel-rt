@@ -53,7 +53,7 @@ The RA4M1 runs six tasks: control (1 ms), safety (2 ms) and sensor (2 ms) are cr
 | Latency comparison | Kestrel, FreeRTOS, Zephyr, superloop | Same workload and board |
 | Fault isolation | Second soak; separate 15,000 malformed-frame test | Physical board, ESP32-S3 fork |
 | Link cost | +3.3 us at control p99 | Physical board |
-| Schedulability | Response-time analysis, checked against the real scheduler code in simulation and against recorded runs | Conditional on measured execution times x 1.25; no WCET |
+| Schedulability | Conditional only: deadlines hold if execution times and kernel overheads stay within 1.25x their observed maxima and the assumed (unmeasured) interrupt costs are right. Phase 2 is not shown schedulable under UART receive-error bursts | Analysis and host simulation; no WCET, no guarantee |
 | External timing | Capture tools and bench protocol only | Synthetic captures; not yet measured |
 | Control workload | Synthetic task set | Physical board |
 
@@ -70,7 +70,8 @@ Per-component evidence is in [docs/VALIDATION.md](docs/VALIDATION.md), [docs/SCH
 ## Documentation
 
 - [docs/RESULTS.md](docs/RESULTS.md): headline figures, latency comparison, soak, fault and ESP32-S3 campaign results, failures found.
-- [docs/SCHEDULABILITY_ANALYSIS.md](docs/SCHEDULABILITY_ANALYSIS.md): response-time bounds, their assumptions, growth limits and checks.
+- [docs/SCHEDULABILITY_ANALYSIS.md](docs/SCHEDULABILITY_ANALYSIS.md): conditional response-time bounds, their assumptions, limits and checks.
+- [docs/EMPTY_TIMER_INTERRUPT.md](docs/EMPTY_TIMER_INTERRUPT.md): a redundant kernel interrupt, and an experimental fix that has not run on hardware.
 - [docs/EXTERNAL_TIMING_VALIDATION.md](docs/EXTERNAL_TIMING_VALIDATION.md): protocol and tools for measuring timing with a logic analyzer (not yet done).
 - [docs/VALIDATION.md](docs/VALIDATION.md): evidence per component, design decisions, open questions.
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): build, flash, reproduce, repository layout, license notes.

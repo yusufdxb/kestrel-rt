@@ -120,6 +120,31 @@ def status(path: str) -> tuple[dict, dict, dict]:
             d.get("histograms") or {})
 
 
+def recorded_runs(phase2: bool) -> list[str]:
+    """Every committed Kestrel run with kernel maxima, of images with or without the link task."""
+    out = []
+    for p in sorted((ROOT / "results").glob("**/*.json")):
+        rel = str(p.relative_to(ROOT))
+        d = json.loads(p.read_text(encoding="utf-8"))
+        if isinstance(d, dict) and (d.get("status_tasks") or "ra4_after" in d):
+            st, tasks, _ = status(rel)
+            if "max_alarm_cyc" in st and (6 in tasks) == phase2:
+                out.append(rel)
+    return out
+
+
+def group_runs(spec: dict, group: str) -> list[str]:
+    pattern = next(g["pattern"] for g in spec["excluded_runs"] if g["group"] == group)
+    return [r for phase2 in (False, True) for r in recorded_runs(phase2) if re.fullmatch(pattern, r)]
+
+
+def with_group(model: dict, group: str) -> dict:
+    """The same model with an excluded group of runs added to its inputs."""
+    spec = dict(model["spec"])
+    spec["exec_results"] = spec["exec_results"] + group_runs(spec, group)
+    return {"spec": spec, "derived": derive(spec)}
+
+
 def derive(spec: dict) -> dict:
     app = spec["app"]
     tasks = parse_tasks(app)
@@ -178,6 +203,12 @@ def check(model: dict) -> list[str]:
     old = model.get("derived", {})
     diffs = [f"{k}: stored {json.dumps(old.get(k))} != current {json.dumps(v)}"
              for k, v in fresh.items() if old.get(k) != v]
+    if model["spec"]["excluded_runs"]:
+        used = set(model["spec"]["exec_results"])
+        for run in recorded_runs("link" in {t["name"] for t in fresh["tasks"]}):
+            excluded = any(re.fullmatch(g["pattern"], run) for g in model["spec"]["excluded_runs"])
+            if excluded == (run in used):
+                diffs.append(f"{run}: must be either an input or in excluded_runs with a reason")
     covered = set(model["spec"]["not_used"])
     for q in model["spec"]["interrupts"]:
         covered.update(q["lines"])

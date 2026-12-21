@@ -41,8 +41,8 @@ Pulse width equals execution time only for control. It has the highest priority,
 1. **Analyzer clock.** Capture the reference for 60 s. Record the error in ppm. Pass: below 100 ppm.
 2. **Cost of the marks.** Run `host/experiment.py` for 60 s on the normal and on the `_pins` image, three times
    each, alternating. Pass: control start-latency p50 and p99 differ by at most 1 us.
-3. **Wiring.** Capture 1 s. Pass: about 1,000 control and release pulses, 1,200 interrupt pulses (section 2 of
-   [SCHEDULABILITY_ANALYSIS.md](SCHEDULABILITY_ANALYSIS.md)), none on `miss_pin`.
+3. **Wiring.** Capture 1 s. Pass: about 1,000 control and release pulses, 1,200 interrupt pulses (see
+   [EMPTY_TIMER_INTERRUPT.md](EMPTY_TIMER_INTERRUPT.md)), none on `miss_pin`.
 4. **Main capture, five times.** Start the log, then the analyzer. The capture must be at least 100 s, so that it
    contains a wrap of the 32-bit counter (89.5 s) and of the 16-bit job number (65.5 s), and must lie inside the
    log:
@@ -118,5 +118,4 @@ In the same session, in this order of value:
 1. Cost of each device interrupt handler, entry to exit. These are the only assumed inputs of the analysis.
 2. SCI1 error burst (ESP32-S3 at a wrong baud rate) and a held break on the host UART while recording response
    times. The analysis cannot vouch for control in either case.
-3. If the empty timer interrupt is fixed: the full latency comparison again, since the published numbers would no
-   longer describe the kernel.
+3. The default and fixed timer interrupt compared: protocol in [EMPTY_TIMER_INTERRUPT.md](EMPTY_TIMER_INTERRUPT.md).

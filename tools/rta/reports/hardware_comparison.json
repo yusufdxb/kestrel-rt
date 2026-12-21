@@ -25,31 +25,31 @@
     "scale": 1.0,
     "tasks": {
      "control": {
-      "bound_us": 510.1,
+      "bound_us": 510.3,
       "max_response_us": 212.3,
       "saturated": false,
       "misses": 0
      },
      "safety": {
-      "bound_us": 599.2,
+      "bound_us": 599.6,
       "max_response_us": 265.0,
       "saturated": false,
       "misses": 0
      },
      "sensor": {
-      "bound_us": 701.7,
+      "bound_us": 702.2,
       "max_response_us": 333.0,
       "saturated": false,
       "misses": 0
      },
      "comms": {
-      "bound_us": 1870.9,
+      "bound_us": 1871.8,
       "max_response_us": 1314.0,
       "saturated": false,
       "misses": 0
      },
      "health": {
-      "bound_us": 6702.8,
+      "bound_us": 6705.6,
       "max_response_us": 4442.3,
       "saturated": false,
       "misses": 0
@@ -60,31 +60,31 @@
     "scale": 2.0,
     "tasks": {
      "control": {
-      "bound_us": 661.8,
+      "bound_us": 662.0,
       "max_response_us": 367.0,
       "saturated": false,
       "misses": 0
      },
      "safety": {
-      "bound_us": 766.6,
+      "bound_us": 766.9,
       "max_response_us": 435.0,
       "saturated": false,
       "misses": 0
      },
      "sensor": {
-      "bound_us": 895.5,
+      "bound_us": 896.0,
       "max_response_us": 506.7,
       "saturated": false,
       "misses": 0
      },
      "comms": {
-      "bound_us": 2962.0,
+      "bound_us": 2963.3,
       "max_response_us": 1627.3,
       "saturated": false,
       "misses": 0
      },
      "health": {
-      "bound_us": 17826.2,
+      "bound_us": 17832.7,
       "max_response_us": 8692.0,
       "saturated": false,
       "misses": 0
@@ -95,31 +95,31 @@
     "scale": 3.0,
     "tasks": {
      "control": {
-      "bound_us": 824.6,
+      "bound_us": 824.8,
       "max_response_us": 506.0,
       "saturated": false,
       "misses": 0
      },
      "safety": {
-      "bound_us": 956.8,
+      "bound_us": 957.1,
       "max_response_us": 589.3,
       "saturated": false,
       "misses": 0
      },
      "sensor": {
-      "bound_us": 1690.2,
+      "bound_us": 1690.8,
       "max_response_us": 674.7,
       "saturated": false,
       "misses": 0
      },
      "comms": {
-      "bound_us": 5696.1,
+      "bound_us": 5698.2,
       "max_response_us": 1952.3,
       "saturated": false,
       "misses": 0
      },
      "health": {
-      "bound_us": 59942.6,
+      "bound_us": 59963.8,
       "max_response_us": 17879.0,
       "saturated": false,
       "misses": 0
@@ -130,13 +130,13 @@
     "scale": 4.0,
     "tasks": {
      "control": {
-      "bound_us": 978.7,
+      "bound_us": 978.9,
       "max_response_us": 655.3,
       "saturated": false,
       "misses": 0
      },
      "safety": {
-      "bound_us": 1865.4,
+      "bound_us": 1865.9,
       "max_response_us": 754.0,
       "saturated": false,
       "misses": 0

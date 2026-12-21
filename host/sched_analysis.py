@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Fixed-priority schedulability analysis for the Kestrel benchmark task set.
 
+Kept to reproduce the published overload comparison. tools/rta supersedes it: this model charges a timer
+interrupt only to the task it releases, and "WCET" here is the longest execution observed, not a proven bound.
+
 Model (docs/SCHEDULER.md):
   - independent periodic tasks, constrained deadlines D <= T, unique fixed priorities;
   - C_i = measured WCET of one job (kernel accounting: includes interrupt time that hit the job);

@@ -1,9 +1,12 @@
 # Schedulability analysis
 
-Response-time analysis of the three Kestrel-RT task sets, in `tools/rta/`. The result is conditional: it says
-which deadlines hold **if** no job runs longer than 1.25 times the longest execution observed on one board, and
-if the assumed interrupt costs hold. No worst-case execution time (WCET) is known for this system, so nothing
-here is a guarantee.
+Response-time analysis of the three Kestrel-RT task sets, in `tools/rta/`. **The result is conditional.** It says
+which deadlines hold if no job runs longer than 1.25 times the longest execution observed on one board, kernel
+overheads stay within 1.25 times theirs, and interrupt costs, which are estimates, are right. No worst-case
+execution time (WCET) is known for this system, so nothing here is a guarantee.
+
+For Phase 2 the margin is thin: the verdict fails if kernel overheads grow another 1.07x or interrupt costs 1.25x,
+and it does not extend to receive-error bursts on either UART.
 
 ```bash
 python3 tools/rta/rta_analyze.py show phase2        # one task set; --margin, --enable-irq
@@ -42,14 +45,11 @@ How each term follows from the kernel source:
 | Aperiodic tasks | Allowed only below every periodic task (the logger). |
 | Overload | If demand at a priority level reaches 100 % the tool reports that and gives no number. |
 
-## 2. Finding: an empty timer interrupt every 5 ms
+## 2. Empty timer interrupt
 
-`k_alarm_isr()` starts its search for the next alarm from the old supervisor time. When the supervisor is due,
-that time has already passed, the new alarm is set in the past, and the interrupt runs a second time with
-nothing to do. The simulation in section 5 exposed it as a response above the bound. The recorded runs confirm
-it: 1.2 timer interrupts per 1 ms control job (`alarms` / control `jobs` in `results/cmp_kestrel_v2.json` and
-`results/phase2/soak_p2.json`), that is one extra per 5 ms. It costs time but breaks nothing. The analysis
-charges it. The kernel is unchanged, because a fix would invalidate the published timing measurements.
+Each supervisor tick causes a second, empty timer interrupt. The simulation in section 5 exposed it and the board
+runs confirm it. The default kernel keeps it and the analysis charges it. Cause, cost and an experimental fix:
+[EMPTY_TIMER_INTERRUPT.md](EMPTY_TIMER_INTERRUPT.md).
 
 ## 3. Inputs
 
@@ -61,8 +61,11 @@ charges it. The kernel is unchanged, because a fix would invalidate the publishe
 | Device interrupt rates | derived from driver constants | see `interrupts()` in `tools/rta/model.py` |
 | Device interrupt costs | **assumed, not measured** | instructions in the call chain x 3 cycles |
 
-The files behind each maximum are listed in `tools/rta/tasksets/*.json`. For Phase 2 they are the runs of the
-final images.
+Phase 1 uses every run of the final Phase 1 kernel at the benchmark's own work per job. Phase 2 uses every run of
+the final images, plus the largest interrupt latency, which comes from the N4 control build (649 ticks; its link
+job is synthetic, so its link execution time of 21,131 cycles is not used). Every other recorded run is listed
+in section 4 with the reason for leaving it out and the result of including it. The tests fail if a run is in
+neither list.
 
 **The factor 1.25 is a convention, not a derived bound.** Nothing shows that the true worst case lies below it.
 The growth limits in section 4 are more useful: they say how wrong an input may be before a deadline is at risk.
@@ -82,23 +85,44 @@ deadline can first be missed, everything else staying at the modelled value.
 <!-- BEGIN TABLES -->
 ### Phase 1 benchmark
 
-SCHEDULABLE ASSUMING every job executes for at most 1.25 x its observed maximum, kernel overheads stay below 1.25 x theirs, and interrupt costs and rates stay within the assumed ones.
+CONDITIONALLY SCHEDULABLE, assuming every job executes for at most 1.25 x its observed maximum, kernel overheads stay below 1.25 x theirs, and interrupt costs and rates stay within the assumed ones. Not a guarantee: no WCET is known.
+
+How much an input may grow before the verdict fails, the others staying as modelled:
+
+| Kernel overhead, beyond its margin | Assumed interrupt costs | All execution times, from observed maximum | Same, critical deadlines only |
+|---:|---:|---:|---:|
+| 2.28x | 4.19x | 2.11x | 2.77x |
 
 | Task | Prio | D | observed max C | C used | B | bound R | R/D | R, no margin | C growth limit |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| control | 7 | 1000 | 181.3 | 226.6 | 23.6 | 602.7 | 60% | 510.4 | 2.91x |
-| safety | 6 | 2000 | 49 | 61.2 | 23.6 | 716.1 | 36% | 601.8 | 13.52x |
-| sensor | 5 | 2000 | 65.1 | 81.4 | 23.6 | 867.8 | 43% | 709.4 | 10.47x |
-| comms | 3 | 10000 | 788.6 | 985.7 | 23.6 | 3345.4 | 33% | 1876.9 | 5.06x |
-| health | 2 | 100000 | 2333.8 | 2917.3 | 23.6 | 9697.8 | 10% | 6732.9 | 14.12x |
+| control | 7 | 1000 | 181.3 | 226.6 | 23.7 | 602.9 | 60% | 510.6 | 2.88x |
+| safety | 6 | 2000 | 49 | 61.2 | 23.7 | 716.5 | 36% | 602.1 | 13.35x |
+| sensor | 5 | 2000 | 65.1 | 81.4 | 23.7 | 868.4 | 43% | 709.9 | 10.34x |
+| comms | 3 | 10000 | 819.2 | 1024.1 | 23.7 | 3385.6 | 34% | 1918.1 | 4.86x |
+| health | 2 | 100000 | 2333.9 | 2917.4 | 23.7 | 9740.7 | 10% | 6766.4 | 13.94x |
 
-All tasks together can grow to 2.13x their observed maxima before a deadline can be missed (2.77x counting critical tasks only). Assumed interrupt costs can grow 4.19x; kernel overheads 2.28x beyond the margin.
+Recorded runs left out of the inputs, and what including them would change:
 
-With `host_rx_error` at its maximum rate, tasks not shown to meet their deadline: none (with margin); none (without).
+| Runs | Why left out | Not shown if included, margin 1.25 | margin 1 |
+|---|---|---|---|
+| older kernels (6) | images before the UART receive ring, timer path and release fast path changes | none | none |
+| interrupt storms (4) | up to 300,000 generated interrupts per second, whose time is counted in the job that they hit | control, safety, sensor, comms, health | sensor, comms, health |
+| overload sweep (8) | work per job multiplied by 2 to 5.75 on purpose, up to and past the point where tasks miss | control, safety, sensor, comms, health | control, safety, sensor, comms, health |
 
 ### Phase 2 with the ESP32-S3 link
 
-SCHEDULABLE ASSUMING every job executes for at most 1.25 x its observed maximum, kernel overheads stay below 1.25 x theirs, and interrupt costs and rates stay within the assumed ones.
+CONDITIONALLY SCHEDULABLE, assuming every job executes for at most 1.25 x its observed maximum, kernel overheads stay below 1.25 x theirs, and interrupt costs and rates stay within the assumed ones. Not a guarantee: no WCET is known.
+
+**Not shown schedulable** (tasks without a bound inside their deadline) under:
+
+- continuous receive errors on the host UART (`host_rx_error`): control, sensor, link, comms, health
+- receive-error bursts on the ESP32-S3 link (`link_rx_error`): control, safety, sensor, link, comms, health
+
+How much an input may grow before the verdict fails, the others staying as modelled:
+
+| Kernel overhead, beyond its margin | Assumed interrupt costs | All execution times, from observed maximum | Same, critical deadlines only |
+|---:|---:|---:|---:|
+| 1.07x | 1.25x | 1.29x | 1.90x |
 
 | Task | Prio | D | observed max C | C used | B | bound R | R/D | R, no margin | C growth limit |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -109,15 +133,26 @@ SCHEDULABLE ASSUMING every job executes for at most 1.25 x its observed maximum,
 | comms | 3 | 10000 | 1102 | 1377.5 | 47.2 | 9496.2 | 95% | 4703.1 | 1.43x |
 | health | 2 | 100000 | 2819.5 | 3524.4 | 47.2 | 69699.7 | 70% | 16970.9 | 1.95x |
 
-All tasks together can grow to 1.29x their observed maxima before a deadline can be missed (1.90x counting critical tasks only). Assumed interrupt costs can grow 1.25x; kernel overheads 1.07x beyond the margin.
+Recorded runs left out of the inputs, and what including them would change:
 
-With `host_rx_error` at its maximum rate, tasks not shown to meet their deadline: control, sensor, link, comms, health (with margin); comms, health (without).
-
-With `link_rx_error` at its maximum rate, tasks not shown to meet their deadline: control, safety, sensor, link, comms, health (with margin); control, sensor (without).
+| Runs | Why left out | Not shown if included, margin 1.25 | margin 1 |
+|---|---|---|---|
+| earlier images (18) | first fault campaign and its reruns, on images replaced by the fixes in docs/PHASE2_RESULTS.md (receive budget, storm guard) | comms, health | none |
+| N4 variant (1) | build in which the link job burns a fixed 300 us instead of doing its work. Its interrupt latency maximum is used, its link execution time is not | health | none |
 
 ### Priority-inversion demo, ceiling protocol
 
-SCHEDULABLE ASSUMING every job executes for at most 1.25 x its observed maximum, kernel overheads stay below 1.25 x theirs, and interrupt costs and rates stay within the assumed ones.
+CONDITIONALLY SCHEDULABLE, assuming every job executes for at most 1.25 x its observed maximum, kernel overheads stay below 1.25 x theirs, and interrupt costs and rates stay within the assumed ones. Not a guarantee: no WCET is known.
+
+**Not shown schedulable** (tasks without a bound inside their deadline) under:
+
+- continuous receive errors on the host UART (`host_rx_error`): comms
+
+How much an input may grow before the verdict fails, the others staying as modelled:
+
+| Kernel overhead, beyond its margin | Assumed interrupt costs | All execution times, from observed maximum | Same, critical deadlines only |
+|---:|---:|---:|---:|
+| 2.83x | 3.50x | 1.21x | - |
 
 | Task | Prio | D | observed max C | C used | B | bound R | R/D | R, no margin | C growth limit |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -125,10 +160,6 @@ SCHEDULABLE ASSUMING every job executes for at most 1.25 x its observed maximum,
 | M | 5 | 20000 | - | 5005 | 2119.4 | 8714.6 | 44% | 8571.2 | 1.25x |
 | comms | 3 | 10000 | 788.6 | 985.7 | 1059.7 | 8711 | 87% | 8367.7 | 2.81x |
 | L | 2 | 20000 | - | 1036.1 | 23.6 | 8763.2 | 44% | 8410.1 | 2.19x |
-
-All tasks together can grow to 1.21x their observed maxima before a deadline can be missed. Assumed interrupt costs can grow 3.50x; kernel overheads 2.83x beyond the margin.
-
-With `host_rx_error` at its maximum rate, tasks not shown to meet their deadline: comms (with margin); comms (without).
 <!-- END TABLES -->
 
 A task that is not shown to meet its deadline is not shown to miss it either. The recorded break-line fault run
@@ -141,20 +172,22 @@ handler is an estimate. The host UART has no storm guard at all.
 
 ## 5. Checks
 
-**Known answers.** Published examples (Burns and Wellings; Lehoczky, Sha and Ding; Audsley) and hand-worked cases
-with jitter and blocking.
+**Worked examples** with hand-checked answers, including jitter, blocking and full utilization.
 
 **Against the real scheduler.** `tests/kernel_sim.c` compiles `sched.c`, `mutex.c`, `task.c`, `timebase.c` and
-`supervisor.c` for the PC and runs them on a simulated counter, interrupt controller and task bodies. Time is
-simulated: this checks the logic, not the speed, of the kernel. The system-call dispatcher and the context
-switch are ARM code and are imitated. On each run of the test suite (seed 20261221):
+`supervisor.c` for the PC and runs them on a simulated counter, interrupt controller and task bodies. It is only
+partly independent of the analysis: the scheduling decisions are the kernel's, but the costs of interrupts,
+switches and system calls are the same numbers the bound uses, and the system-call dispatcher and context
+switch are imitated. It tests the equation, not the inputs. Each test run (seed 20261221) checks:
 
-- 4,000 random independent task sets without overhead: the largest response equals the bound whenever the
-  higher-priority tasks are schedulable.
-- 4,000 random sets with release offsets, D < T, ceiling mutexes, self-suspension, device interrupts, kernel
-  costs and counter wraps: no response above its bound.
-- Leaving out the mutex, interrupt, deadline-alarm or second supervisor term makes responses exceed the bound,
-  so the comparison can detect a missing term.
+- 4,000 independent task sets without overhead: the largest response equals the bound when all higher-priority
+  tasks are schedulable.
+- 29,000 sets with offsets, D < T, ceiling mutexes, sleeps, kernel costs, interrupt latency, interrupt jitter and
+  error bursts: no response above its bound.
+- 20 terms of the equation removed one at a time: each removal lets a response exceed the bound.
+
+Three details are not reached this way and rest on derivation alone: the time of the sleep call itself, the drift of
+wake-up alarms, and the jitter of the error counter reset.
 
 **Against recorded runs.** Bounds computed from each run's own maxima, without margin, compared with the largest
 response the kernel recorded in that run:
@@ -163,9 +196,9 @@ response the kernel recorded in that run:
 Runs compared: 58 (300 task and run pairs with a bound, 28 without). Responses above the bound: 0.
 Largest observed response divided by its bound: control 0.67, safety 0.62, sensor 0.56, comms 0.70, health 0.66, link 0.49.
 
-Overload sweep: tasks predicted to meet their deadline that missed: 0; responses above the bound: 0.
+Overload sweep: tasks the model put within their deadline that missed: 0; responses above the bound: 0.
 
-| Work scale | predicted to meet deadline | missed on the board |
+| Work scale | within deadline by the model | missed on the board |
 |---:|---|---|
 | 1 | all | none |
 | 2 | all | none |

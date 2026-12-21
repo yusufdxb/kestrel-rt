@@ -57,7 +57,8 @@
     ],
     "cost_cyc": 260,
     "enabled": false,
-    "why": "SCI9 has no storm guard: a held break or wrong baud rate interrupts once per character. Off by default, so the verdict assumes a healthy host line"
+    "why": "SCI9 has no storm guard: a held break or wrong baud rate interrupts once per character. Off by default, so the verdict assumes a healthy host line",
+    "label": "continuous receive errors on the host UART"
    }
   ],
   "not_used": {
@@ -69,7 +70,8 @@
    "IRQ_LINE_LINK_TEI": "SCI1 link is not initialised by this app",
    "IRQ_LINE_LINK_ERI": "SCI1 link is not initialised by this app",
    "IRQ_LINE_LINK_DMARX": "SCI1 link is not initialised by this app"
-  }
+  },
+  "excluded_runs": []
  },
  "derived": {
   "tasks": [
@@ -189,7 +191,7 @@
    "kernel/ipc/flags.c": "f026e1f09c3f2e5d",
    "kernel/ipc/mutex.c": "5ba295dfdf2814e3",
    "kernel/kernel_priv.h": "1393ae4df59fb1ae",
-   "kernel/scheduler/sched.c": "75bf9707728187d4",
+   "kernel/scheduler/sched.c": "535d24a5ae420e96",
    "kernel/syscall.c": "74bea2340ca0824e",
    "kernel/task/task.c": "7d60de246b34882f",
    "kernel/time/timebase.c": "a5c6cf73cefdbee6",
