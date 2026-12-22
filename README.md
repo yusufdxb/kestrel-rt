@@ -1,34 +1,49 @@
 # Kestrel-RT
 
-A zero-allocation bare-metal real-time runtime in C for ARM Cortex-M4F (Renesas RA4M1, 48 MHz), built from the reset vector up. It is extended into a split-criticality design that isolates the real-time domain from an untrusted ESP32-S3 network chip on the same board.
+A bare-metal real-time runtime in C for the ARM Cortex-M4F, written from the reset vector up. It runs on an Arduino UNO R4 WiFi (Renesas RA4M1, 48 MHz) and keeps its control loop on time while the network chip on the same board, an ESP32-S3, floods it or crashes.
 
-**10.4 million control periods, zero missed deadlines**
-
-One soak at nominal load (10,429,500 control periods, 2.9 h). A second soak of 10,003,440 periods with 11 forced crashes of the untrusted ESP32-S3 network chip had 0 controller resets and 0 missed deadlines.
+**On the physical board: 10.4 million control periods with zero missed deadlines. In a second run of 10.0 million periods the ESP32-S3 was crashed 11 times, with zero missed critical deadlines and zero controller resets.**
 
 <p align="center"><a href="https://youtu.be/AfcJQIyyuUY"><img src="https://img.youtube.com/vi/AfcJQIyyuUY/maxresdefault.jpg" width="700" alt="Kestrel-RT demo video: the ESP32-S3 is crashed on the physical board while the Cortex-M4F control loop keeps its deadlines"></a></p>
 <p align="center"><sub>25 s demo on the physical board (<a href="docs/DEMO.md">script</a>)</sub></p>
 
-## What it does
+Not proven: one board was tested, the control workload is synthetic (no motor was driven), all times come from the board's own counters, and there is no worst-case guarantee.
 
-- Runs a tickless fixed-priority preemptive scheduler with FPU-aware context switching, bounded IPC and a priority-ceiling mutex.
-- Protects tasks with the MPU and a watchdog, and captures crashes and traces.
-- Talks to the ESP32-S3 only through a bounded UART/DMA protocol that validates every frame, so control deadlines survived the tested floods and crashes.
+## Runs on the physical board
 
-## Results
-
-| Measure | Value | Basis |
+| Run | Size | Result |
 |---|---|---|
-| First soak, control periods | 10,429,500 (2.9 h) | 0 deadline misses |
-| Fault campaign | 17/17 | Fault cases, final firmware |
-| Second soak, control periods | 10,003,440 | 11 forced ESP32-S3 crashes |
-| Link cost at control p99 | +3.3 us | 44.54 to 47.88 us |
-| Control start p50, Kestrel | 24.6 us | Same workload, same board |
-| Control start p50, FreeRTOS 11.1.0 | 15.9 us | FreeRTOS is faster |
+| First soak | 10,429,500 control periods, 2.9 h | 0 deadline misses, no reset |
+| Second soak | 10,003,440 control periods, 11 forced ESP32-S3 crashes | 0 misses by critical tasks, 0 controller resets |
+| Fault campaign, final firmware | 17 injected faults: memory, bus, usage, asserts, hangs | 17 of 17 cases pass |
+| Malformed frames from the ESP32-S3 | 15,000 in 7 classes | 0 accepted |
 
-One physical board; FreeRTOS has the lower start latency. More in [docs/RESULTS.md](docs/RESULTS.md).
+Critical tasks are control, safety and sensor. Failures found on the way are in [docs/RESULTS.md](docs/RESULTS.md).
+
+## Timing, and where FreeRTOS is faster
+
+Delay from the ideal release of the 1 ms control task to its first instruction, same workload and board, 30 s runs:
+
+| System | p50 (us) | p99 (us) | max (us) |
+|---|---|---|---|
+| FreeRTOS 11.1.0 | **15.9** | **18.7** | **22.3** |
+| Kestrel-RT | 24.6 | 44.9 | 49.0 |
+| Zephyr 4.2.0 | 32.7 | 44.6 | 54.7 |
+| Superloop, no RTOS | 32.0 | 54.7 | 62.1 |
+
+FreeRTOS starts tasks faster and more evenly, and its kernel is smaller (2,832 against 12,291 bytes of flash). Kestrel spends that time on per-job deadline accounting and memory protection. The systems also differ under 7x overload: with FreeRTOS the control task missed every job and the other tasks starved; with Kestrel control ran at half rate and the others kept their deadlines.
+
+Linking the ESP32-S3 adds a fixed 3.3 us to Kestrel's p99 (44.54 to 47.88 us). The cause is not isolated.
 
 ## Quick start
+
+Without a board (needs only a C compiler and make; host tests of the kernel under sanitizers):
+
+```bash
+make host-test
+```
+
+With a UNO R4 WiFi on USB:
 
 ```bash
 make APP=benchmark                      # build the benchmark image
@@ -37,35 +52,28 @@ python3 host/experiment.py run --secs 30   # per-task latency and CPU share -> r
 scripts/demo.sh                         # 1 to 2 minute live demo on the board
 ```
 
-Requires the Arm GNU toolchain, Python 3 (packages in docs/DEVELOPMENT.md) and a UNO R4 WiFi on USB. Full build, soak, fault campaign and second-processor steps are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md); the demo is described in [docs/DEMO.md](docs/DEMO.md).
+The board steps also need the Arm GNU toolchain and Python 3 (packages in docs/DEVELOPMENT.md). Full build, soak, fault campaign and second-processor steps are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md); the demo is described in [docs/DEMO.md](docs/DEMO.md).
 
-## Architecture
+## How it works
 
 ![Split-criticality overview](docs/figures/split_overview.svg)
 
-The RA4M1 runs six tasks: control (1 ms), safety (2 ms) and sensor (2 ms) are critical and watchdog-voted; comms is a privileged service; health and logger run unprivileged. The ESP32-S3 handles Wi-Fi, telemetry and the USB/debug bridge, and reaches the RA4M1 only through a DMA ring and a budgeted link task. Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [second-processor architecture](docs/PHASE2_ARCHITECTURE.md).
+- A tickless fixed-priority preemptive scheduler with FPU-aware context switching, bounded queues and a priority-ceiling mutex. Nothing is allocated at run time.
+- Six tasks: control (1 ms), safety (2 ms) and sensor (2 ms) are critical and must check in with the watchdog; health and logger run unprivileged behind the MPU.
+- The ESP32-S3 handles Wi-Fi and telemetry. It reaches the controller only through a DMA ring and one task with a fixed time budget that validates every frame.
 
-## Validation
+Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and the [second-processor architecture](docs/PHASE2_ARCHITECTURE.md).
 
-| Component | Evidence | Environment |
-|---|---|---|
-| Runtime | First soak, 17/17 fault cases | Physical board |
-| Latency comparison | Kestrel, FreeRTOS, Zephyr, superloop | Same workload and board |
-| Fault isolation | Second soak; separate 15,000 malformed-frame test | Physical board, ESP32-S3 fork |
-| Link cost | +3.3 us at control p99 | Physical board |
-| Schedulability | Conditional only: deadlines hold if execution times and kernel overheads stay within 1.25x their observed maxima and the assumed (unmeasured) interrupt costs are right. Phase 2 is not shown schedulable under UART receive-error bursts | Analysis and host simulation; no WCET, no guarantee |
-| External timing | Capture tools and bench protocol only | Synthetic captures; not yet measured |
-| Control workload | Synthetic task set | Physical board |
+## Schedulability analysis: conditional, not a guarantee
 
-Per-component evidence is in [docs/VALIDATION.md](docs/VALIDATION.md), [docs/SCHEDULABILITY_ANALYSIS.md](docs/SCHEDULABILITY_ANALYSIS.md) and [docs/EXTERNAL_TIMING_VALIDATION.md](docs/EXTERNAL_TIMING_VALIDATION.md).
+This part is theory, not measurement. A response-time analysis of the task sets says that the deadlines hold **if** no job runs longer than 1.25 times the longest execution observed on one board, kernel overheads stay within 1.25 times theirs, and the interrupt costs, which are estimates, are right. No worst-case execution time is known, so it guarantees nothing. With the ESP32-S3 linked the margin is thin, and the result does not cover bursts of UART receive errors. Details: [docs/SCHEDULABILITY_ANALYSIS.md](docs/SCHEDULABILITY_ANALYSIS.md).
 
 ## Limitations
 
-- Evaluated on one physical UNO R4 WiFi.
-- No RTOS, MISRA or SIL certification claim, and not formally verified.
-- The ESP32-S3 keeps physical RESET, boot-mode and SWD control over the RA4M1, so the split is fault isolation, not a security boundary.
-- The control workload is a synthetic task set; no robot or motor was driven.
-- The cause of the +3.3 us shift is not isolated. Everything known to be weak is in [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
+- One physical UNO R4 WiFi; no external instrument has checked the times yet ([protocol](docs/EXTERNAL_TIMING_VALIDATION.md)).
+- Not certified (RTOS, MISRA, SIL) and not formally verified.
+- The ESP32-S3 keeps physical RESET, boot-mode and debug control over the RA4M1, so the split is fault isolation, not a security boundary.
+- Everything known to be weak is in [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
 
 ## Documentation
 
