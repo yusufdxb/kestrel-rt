@@ -32,9 +32,12 @@ Results files: `cmp_kestrel_v2.json`, `cmp_freertos.json`, `cmp_zephyr.json`, `c
 Reading the table:
 - **FreeRTOS has the lowest and tightest release-to-start latency** (p50 15.9 us, max 22.3 us). Its tick
   handler does very little per tick; Kestrel's kernel timer ISR does per-job deadline and latency bookkeeping,
-  64-bit tickless timekeeping and the supervisor check (p50 416 cycles, 8.7 us), and its switch retargets the
-  MPU for an unprivileged task.
-- **Kestrel beats Zephyr and the superloop at p50 and matches Zephyr at p99** (44.9 vs 44.6 us).
+  64-bit tickless timekeeping and the supervisor check (p50 416 cycles, 8.7 us). That is the likeliest cause of the
+  gap, but no experiment isolates it. Memory protection is not: it costs about 0.3 us per switch pair (section 2).
+- Kestrel's p50 is lower than the superloop's.
+- **The Zephyr column does not support a ranking.** Kestrel, FreeRTOS and the superloop were built with `-O2`.
+  `baselines/zephyr/prj.conf` sets no optimization level, and Zephyr's default optimizes for size. A build with
+  `CONFIG_SPEED_OPTIMIZATIONS=y` has not been measured.
 - Kestrel's execution time includes its job-end system call (per-job record, WCET/response tracking,
   deadline check), about 500 cycles the others do not perform.
 - The superloop's start latency is the length of the background chunk in progress when the frame begins
@@ -72,7 +75,7 @@ Kestrel kernel internals, same 30 s run (DWT cycles @ 48 MHz, on-target histogra
 All periodic work scaled by a common factor; 10 s per point, each point from a fresh reset; counters read over
 SWD without halting (at high load the telemetry task is starved by design). `results/sweep_*_swd.json`.
 
-| scale | Kestrel | FreeRTOS 11.1.0 | Superloop |
+| scale | Kestrel | FreeRTOS 11.1.0, default `vTaskDelayUntil` | Superloop |
 |---:|---|---|---|
 | 3.0 to 5.0 | 0 misses | 0 misses (health misses from 5.0) | 0 misses |
 | 5.25 | comms 12, health 19 misses | (not run) | (not run) |
@@ -138,7 +141,7 @@ remainder of L's 1 ms critical section.
 | Kestrel | 23,046 | 20,569 | 12,291 flash / 5,967 RAM (scheduler, IPC, faults, crash log, MPU, supervisor, instrumentation) |
 | Superloop | 8,158 | 7,094 | none |
 | FreeRTOS 11.1.0 | 11,074 | 15,659 | 2,832 flash / 897 RAM (+ TCBs and stacks in the application) |
-| Zephyr 4.2.0 | 19,763 | 20,150 | 8,596 flash / ~4.1 KB RAM (kernel + arch + lib) |
+| Zephyr 4.2.0 (default optimization, for size) | 19,763 | 20,150 | 8,596 flash / ~4.1 KB RAM (kernel + arch + lib) |
 
 Kestrel's kernel is the largest of the three kernels in this configuration: it includes fault capture, the
 crash log, the MPU policy, the watchdog supervisor, system-call validation and the timing histograms, which

@@ -33,5 +33,7 @@ The full list is in [LIMITATIONS](LIMITATIONS.md).
 - The runtime makes no RTOS, MISRA or SIL certification claim (MISRA-inspired rules are listed in the architecture notes) and is not formally verified.
 - Phase 2 isolates faults on the UART link. The ESP32-S3 keeps physical RESET, boot-mode and SWD control over the RA4M1, so it is not a security boundary.
 - FreeRTOS had lower control-start latency and a smaller kernel.
+- Memory protection does not hold against misuse of system calls or shared kernel objects.
+- The Zephyr baseline was not built with the same optimization as the others.
 - The control workload is a synthetic task set; no robot or motor was driven.
 - The cause of the +3.3 us Phase 2 p99 shift is not isolated, and the command path starves under overload. Everything known to be weak or unexplained is in [docs/LIMITATIONS.md](LIMITATIONS.md).
