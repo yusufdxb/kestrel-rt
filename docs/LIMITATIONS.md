@@ -7,6 +7,43 @@
   no MISRA compliance claim.
 - Single core; the IPC primitives rely on it (the priority-ceiling mutex in particular).
 
+## Memory protection gaps
+Found by source review after the board runs. They are in every published image, and the 17 fault cases do not cover
+them: those test direct access to protected memory, not misuse of kernel services. None has been exercised on the
+board. An unprivileged task, whether hostile or with a wild write into `.app_shared`, can:
+
+1. **Corrupt kernel memory through a mutex.** `kmutex_t` lies in task-writable memory and the kernel trusts its
+   fields (`kernel/ipc/mutex.c`). A ceiling of 20 is accepted and writes a pointer to `level_owner[41]`, an array of
+   32. A forged owner makes unlock take the lock depth from 0 to 255 and restore a level read from outside the
+   array.
+2. **Outrank every task.** A mutex with the valid ceiling 7 raises even the lowest task above control. If it never
+   unlocks, all other tasks starve and the watchdog resets the controller.
+3. **Pass an address outside its memory.** The range check in `k_user_ptr_ok()` (`kernel/syscall.c`) wraps, so
+   0xFFFFFFFC with size 4 is accepted for event flags and mutexes. The kernel then accesses that address. The
+   expected result is a bus fault in the kernel and a reset.
+4. **Redirect writes made by an interrupt.** The control block of the ADC queue, including its storage pointer,
+   mask and element size, lies in `.app_shared` (`drivers/adc/adc.c`). The ADC interrupt writes through it 2,000 times
+   per second with kernel privilege, so changing it lets a task write to kernel memory.
+5. **Gain kernel privilege with the help of a second task.** The context switch does not check the task's stack
+   pointer. If a task moves it into `.app_shared`, its saved context, including the privilege bit, is stored where
+   another task can change it.
+
+What still holds: direct reads and writes of kernel memory by a task are blocked by the MPU (17 of 17 fault cases).
+
+**Effect on the ESP32-S3 results: none found.** Data from the ESP32-S3 cannot trigger any of these. The Phase 2 image
+contains no call to the mutex or event-flag services: its `svc` instructions are job end, health vote, time, trace,
+assert and task exit. The link task parses frames into kernel memory, and an accepted frame can only cause a reply, set a
+telemetry option, or set one of three range-checked numbers. This argument is from the source and the disassembly,
+and it assumes that the link task itself, which is privileged, has no memory error; the malformed-frame and fuzz
+tests found none.
+
+## Reaction to a hung task
+- A critical task that stops is noticed after its vote window (10 ms for control, 20 ms for safety and sensor), and
+  the watchdog resets the controller about 350 ms after its last feed. That is some 350 lost periods of the 1 ms loop.
+  With the bootloader delay, operation resumed after about 1.0 s in the fault campaign.
+- No safe output state is defined. The firmware drives no actuator, and what a connected one would do during a hang,
+  the reset and the restart has not been designed or tested.
+
 ## Measured weaknesses
 - **Release-to-start latency is higher than FreeRTOS** on this hardware (control p50 24.6 us vs 15.9 us, p99
   44.9 vs 18.7 us). The kernel timer ISR does per-job accounting and 64-bit tickless timekeeping; the
@@ -36,6 +73,9 @@
 ## Measurement limits
 - Start latency is task-observed (first instruction of the job); Kestrel's execution time includes its own
   job-end system call; exact definitions per system in docs/BENCHMARKS.md.
+- **Zephyr was probably built for size, the other systems with `-O2`.** `baselines/zephyr/prj.conf` sets no
+  optimization level and Zephyr's default optimizes for size. Its latency, execution time and footprint are
+  therefore not comparable with the rest.
 - Zephyr is measured in its own SysTick cycle domain with a one-time tick-edge calibration (few-cycle error).
 - On-target histograms report bin upper edges; values above a histogram's range are reported as maxima only.
 - The benchmark image keeps experiment hooks reachable from the host link (MPU off, flash-cache off, storm,

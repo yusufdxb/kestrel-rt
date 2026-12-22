@@ -6,6 +6,8 @@ No change to the default firmware images (byte-identical for benchmark, phase2 a
 - Found: one empty timer interrupt per 5 ms supervisor period. The default kernel is unchanged; an experimental fix
   (`KESTREL_EXP_SINGLE_ALARM`) is off by default and has not run on hardware.
 - Host tests for mutex, scheduler, timebase, supervisor and task creation; mutation check; CI.
+- Documented: gaps in the memory protection found by review (mutex fields, pointer check, ADC queue, stack pointer);
+  the Zephyr baseline's missing optimization setting; corrected the explanation of the FreeRTOS latency gap.
 - Optional GPIO timing marks and tools for external timing measurement. No external measurement yet.
 
 ## phase2-go-v1.0 (2026-09-30)

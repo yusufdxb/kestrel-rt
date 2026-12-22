@@ -71,7 +71,7 @@ counting), and the supervisor resets the board. All diagnostics therefore use no
 
 ## M. MPU - HW
 Covered by section F: kernel-write blocked, NULL page trapped, SRAM not executable, stack guard, unprivileged
-access to unmapped memory denied. MPU cost per switch pair: about 0.3 us (docs/BENCHMARKS.md section 2).
+access to unmapped memory denied. Not covered: misuse of system calls (docs/LIMITATIONS.md). MPU cost per switch pair: about 0.3 us (docs/BENCHMARKS.md section 2).
 
 ## P. Priority inversion - HW (`apps/inversion`, `results/inversion.json`)
 Plain mutex 5,173 us mean blocking, ceiling mutex 909 us. See docs/BENCHMARKS.md section 6.

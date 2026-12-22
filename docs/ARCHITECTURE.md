@@ -28,7 +28,9 @@
 
 ## Trust boundaries
 - Unprivileged tasks can read flash and the GPT320 counter, read/write their own stack and `.app_shared`,
-  nothing else (MPU). Kernel pointers passed in system calls are validated (`k_user_ptr_ok`).
+  nothing else directly (MPU). Pointers passed in system calls are range-checked (`k_user_ptr_ok`), but the check can
+  wrap and the contents of mutexes and of the ADC queue are trusted, so this boundary has gaps: see "Memory
+  protection gaps" in [LIMITATIONS](LIMITATIONS.md).
 - The comms task is a privileged system service: it reads kernel rings and drives DMA. A fault in it resets.
 
 ## Channels and full policies

@@ -9,7 +9,7 @@ board (RA4M1 + ESP32-S3); no Arduino core, FSP or vendor RTOS runs in the runtim
 non-blank lines of C plus 125 of assembly for the runtime, and about 750 for the Phase 2 link.
 
 - Phase 1 soak: **10,429,500** control periods (2.9 h), **0** deadline misses, 0 overruns, 0 faults, no reset
-- Phase 1 fault campaign: **17/17** cases pass on the final firmware (MPU, bus, usage faults, asserts, hangs)
+- Phase 1 fault campaign: **17/17** cases pass on the final firmware (MPU, bus, usage faults, asserts, hangs). Misuse of system calls is not covered, and has [known gaps](LIMITATIONS.md#memory-protection-gaps)
 - Phase 2 soak: **10,003,440** control periods with **11 forced ESP32-S3 crashes**: **0** RA4 resets, **0** critical misses, **0** protocol desyncs
 - Phase 2 cost: a fixed **+3.3 us** at control start-latency p99 (44.54 -> 47.88 us), whatever the ESP does
 - Against FreeRTOS 11.1.0: **FreeRTOS is faster**: control start p50 15.9 us vs Kestrel 24.6 us (details below)
@@ -26,7 +26,8 @@ task watchdog, RESET-glitch fix). Third-party code in the runtime: the CMSIS reg
 Control-task start latency (us), p50 / p99:
 
 - p50 / p99: Kestrel 24.6 / 44.9; FreeRTOS 11.1.0 **15.9 / 18.7**; Zephyr 4.2.0 32.7 / 44.6; Superloop 32.0 / 54.7
-- at 7x overload: Kestrel control at half rate, other tasks 0 misses; FreeRTOS 11.1.0 control misses every job, other tasks starve; Zephyr 4.2.0 not measured; Superloop every task misses
+- Zephyr was built without an optimization setting (its default is size), the others with `-O2`: its numbers do not support a ranking
+- at 7x overload: Kestrel control at half rate, other tasks 0 misses; FreeRTOS 11.1.0 with the default `vTaskDelayUntil` pattern: control misses every job, other tasks starve (skipping with `xTaskDelayUntil` not tested); Zephyr 4.2.0 not measured; Superloop every task misses
 
 FreeRTOS is faster on this path. Kestrel was built for ownership, analyzability and defined fault and overload
 behavior, not to win the latency benchmark.
@@ -46,13 +47,13 @@ latency = ideal release to the task's first instruction). Source: [BENCHMARKS](B
 ![Start latency CDF](figures/start_latency_cdf.svg)
 
 - Superloop: p50 (us) 32.0; p99 (us) 54.7; max (us) 62.1; Relevant observation non-preemptive; loses control deadlines from 5.5x load
-- FreeRTOS 11.1.0: p50 (us) **15.9**; p99 (us) **18.7**; max (us) **22.3**; Relevant observation **lowest and tightest latency**, smallest kernel; at 7x overload control misses every job and all other tasks starve
-- Zephyr 4.2.0: p50 (us) 32.7; p99 (us) 44.6; max (us) 54.7; Relevant observation Kestrel matches it at p99 and beats it at p50
+- FreeRTOS 11.1.0: p50 (us) **15.9**; p99 (us) **18.7**; max (us) **22.3**; Relevant observation **lowest and tightest latency**, smallest kernel; at 7x overload, with the default `vTaskDelayUntil` pattern, control misses every job and all other tasks starve
+- Zephyr 4.2.0: p50 (us) 32.7; p99 (us) 44.6; max (us) 54.7; Relevant observation not comparable: probably built for size, the others with `-O2`
 - Kestrel: p50 (us) 24.6; p99 (us) 44.9; max (us) 49.0; Relevant observation per-job deadline accounting, MPU, crash capture; at 7x overload control degrades to half rate, other tasks keep deadlines
 
 FreeRTOS's tick handler does very little. Kestrel's kernel timer ISR does per-job deadline and latency
-bookkeeping and 64-bit tickless timekeeping, and each switch retargets the MPU. That is where the difference
-goes.
+bookkeeping and 64-bit tickless timekeeping (p50 8.7 us). That is the likeliest cause of the difference, but no
+experiment isolates it. Retargeting the MPU costs only about 0.3 us per switch pair.
 
 - Footprint (linker map): kernel **12,291 B flash / 5,967 B RAM**; complete benchmark image **23,046 B flash / 20,569 B RAM** (FreeRTOS kernel 2,832 / 897)
 - Context switch, signal-to-wake p50: Kestrel 13.0 us (unprivileged, MPU on) vs FreeRTOS 10.3 us (notifications, no MPU); MPU costs ~0.3 us per switch pair

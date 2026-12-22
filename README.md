@@ -7,7 +7,7 @@ A bare-metal real-time runtime in C for the ARM Cortex-M4F, written from the res
 <p align="center"><a href="https://youtu.be/AfcJQIyyuUY"><img src="https://img.youtube.com/vi/AfcJQIyyuUY/maxresdefault.jpg" width="700" alt="Kestrel-RT demo video: the ESP32-S3 is crashed on the physical board while the Cortex-M4F control loop keeps its deadlines"></a></p>
 <p align="center"><sub>25 s demo on the physical board (<a href="docs/DEMO.md">script</a>)</sub></p>
 
-Not proven: one board was tested, the control workload is synthetic (no motor was driven), all times come from the board's own counters, and there is no worst-case guarantee.
+Not proven: one board was tested, the control workload is synthetic (no motor was driven), all times come from the board's own counters, and there is no worst-case guarantee. Memory protection does not hold against a task that misuses system calls or shared kernel objects: such a task can corrupt kernel memory and starve or reset the controller ([details](docs/LIMITATIONS.md#memory-protection-gaps)).
 
 ## Runs on the physical board
 
@@ -31,7 +31,9 @@ Delay from the ideal release of the 1 ms control task to its first instruction, 
 | Zephyr 4.2.0 | 32.7 | 44.6 | 54.7 |
 | Superloop, no RTOS | 32.0 | 54.7 | 62.1 |
 
-FreeRTOS starts tasks faster and more evenly, and its kernel is smaller (2,832 against 12,291 bytes of flash). Kestrel spends that time on per-job deadline accounting and memory protection. The systems also differ under 7x overload: with FreeRTOS the control task missed every job and the other tasks starved; with Kestrel control ran at half rate and the others kept their deadlines.
+FreeRTOS starts tasks faster and more evenly, and its kernel is smaller (2,832 against 12,291 bytes of flash). Where Kestrel's extra 8.7 us at p50 goes has not been isolated. Memory protection is not the reason: it costs about 0.3 us per pair of context switches. The likeliest cause is the bookkeeping in Kestrel's timer interrupt. The Zephyr build set no optimization level, and Zephyr's default optimizes for size, while the other three used `-O2`, so its row does not support a ranking.
+
+Under 7x overload, FreeRTOS with its default periodic pattern (`vTaskDelayUntil`, which releases late jobs back to back) missed every control job and starved the other tasks. Kestrel skips late releases, so control ran at half rate and the others kept their deadlines. A FreeRTOS application can also skip releases by using `xTaskDelayUntil`; that was not tested.
 
 Linking the ESP32-S3 adds a fixed 3.3 us to Kestrel's p99 (44.54 to 47.88 us). The cause is not isolated.
 
@@ -73,6 +75,8 @@ This part is theory, not measurement. A response-time analysis of the task sets 
 - One physical UNO R4 WiFi; no external instrument has checked the times yet ([protocol](docs/EXTERNAL_TIMING_VALIDATION.md)).
 - Not certified (RTOS, MISRA, SIL) and not formally verified.
 - The ESP32-S3 keeps physical RESET, boot-mode and debug control over the RA4M1, so the split is fault isolation, not a security boundary.
+- The memory protection has known gaps, found in review after the board runs and not covered by the 17 fault cases ([details](docs/LIMITATIONS.md#memory-protection-gaps)).
+- A hung critical task is caught by a watchdog reset after about 0.35 s, and no safe output state is defined.
 - Everything known to be weak is in [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
 
 ## Documentation

@@ -52,7 +52,9 @@ compiler's freestanding headers and libgcc. The FreeRTOS and Zephyr baselines ar
    the host link after reboot. Flash is never written at run time (no flash wear).
 9. Safety-critical tasks outrank communications and logging in priority.
 10. Kernel code runs privileged; application tasks run unprivileged unless explicitly marked trusted.
-    Kernel data is inaccessible to unprivileged tasks (enforced by the MPU).
+    Kernel data is inaccessible to direct access by unprivileged tasks (enforced by the MPU).
+    **Not fully met:** the kernel trusts objects and pointers that a task controls, so a task can reach kernel
+    data indirectly (docs/LIMITATIONS.md, "Memory protection gaps").
 
 ## 4. Initial example workload (synthetic)
 
