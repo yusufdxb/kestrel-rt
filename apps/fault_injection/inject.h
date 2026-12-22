@@ -27,6 +27,7 @@ enum inject_kind {
     INJ_SP_SHARED_FPU = 17, /* as 15, with the FPU in use */
     INJ_SP_TOP_FPU = 18,    /* FPU in use, SP 72 bytes above the task's own stack */
     INJ_BREAKPOINT = 19,    /* BKPT without a debugger */
+    INJ_CALL_BAD_SP = 21,   /* system call with SP = 0 (arg 0) or in the stack guard (arg 1) */
     INJ_FPU_INTEGRITY = 20, /* S0-S31 must survive 50 ms of preemption by tasks that use the FPU */
 };
 

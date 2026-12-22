@@ -39,14 +39,6 @@ kmutex_id_t kestrel_mutex_create(uint32_t protocol, uint32_t users)
     return 0u;
 }
 
-/* Result of a successful lock; reports a dead holder once. */
-static int32_t taken(kmtx_t *m)
-{
-    int32_t r = (m->abandoned != 0u) ? KOK_ABANDONED : KOK;
-    m->abandoned = 0u;
-    return r;
-}
-
 static kmtx_t *lookup(kmutex_id_t id)
 {
     if (id == 0u || id > KESTREL_MAX_MUTEXES || g_k.mtx[id - 1u].users == 0u) {
@@ -61,7 +53,9 @@ uint32_t kestrel_mutex_contentions(kmutex_id_t id)
     return m != 0 ? m->contentions : 0u;
 }
 
-int32_t k_mutex_lock(ktcb_t *t, uint32_t *frame, kmutex_id_t id)
+/* `recover` states that the caller expects an abandoned mutex. The two cases never mix: a plain
+ * lock cannot acquire damaged data unknowingly, and a recovery cannot take a healthy mutex. */
+int32_t k_mutex_lock(ktcb_t *t, uint32_t *frame, kmutex_id_t id, bool recover)
 {
     kmtx_t *m = lookup(id);
     if (m == 0) {
@@ -72,6 +66,9 @@ int32_t k_mutex_lock(ktcb_t *t, uint32_t *frame, kmutex_id_t id)
     }
     if (m->owner == t->id + 1u) {
         return KE_STATE; /* not recursive */
+    }
+    if ((m->abandoned != 0u) != recover) {
+        return recover ? KE_STATE : KE_ABANDONED;
     }
     if (m->protocol == KMUTEX_CEILING) {
         uint8_t lvl = (uint8_t)(2u * m->ceiling + 1u);
@@ -89,12 +86,12 @@ int32_t k_mutex_lock(ktcb_t *t, uint32_t *frame, kmutex_id_t id)
             k_set_level(t, lvl);
         }
         trace_emit_locked(TE_MUTEX, t->id, 1u);
-        return taken(m);
+        return KOK;
     }
     if (m->owner == 0u) {
         m->owner = (uint8_t)(t->id + 1u);
         trace_emit_locked(TE_MUTEX, t->id, 1u);
-        return taken(m);
+        return KOK;
     }
     m->contentions++;
     trace_emit_locked(TE_MUTEX, t->id, 3u);
@@ -113,7 +110,7 @@ static void hand_over(kmtx_t *m)
         ktcb_t *w = g_k.level_owner[lvl];
         if (w != 0 && w->state == KS_BLOCKED && w->wait == KW_MUTEX && w->wait_obj == m) {
             m->owner = (uint8_t)(w->id + 1u);
-            k_wake(w, (uint32_t)taken(m));
+            k_wake(w, (uint32_t)KOK);
             k_reschedule();
             return;
         }
@@ -148,15 +145,38 @@ int32_t k_mutex_unlock(ktcb_t *t, kmutex_id_t id)
     return KOK;
 }
 
-/* The task faulted and will not run again. Its mutexes are released, or handed over, so that nobody
- * waits for it for ever; the next holder is told that the protected data may be half written. */
+int32_t k_mutex_repaired(ktcb_t *t, kmutex_id_t id)
+{
+    kmtx_t *m = lookup(id);
+    if (m == 0) {
+        return KE_INVAL;
+    }
+    if (m->owner != t->id + 1u) {
+        return KE_PERM;
+    }
+    if (m->abandoned == 0u) {
+        return KE_STATE;
+    }
+    m->abandoned = 0u;
+    return KOK;
+}
+
+/* The task faulted and will not run again. Its mutexes are released but marked, and whoever waits
+ * for one is woken without it: only an explicit recovery gives access to the data. */
 void k_mutex_abandon(ktcb_t *t)
 {
     for (uint32_t i = 0; i < KESTREL_MAX_MUTEXES; i++) {
         kmtx_t *m = &g_k.mtx[i];
-        if (m->owner == t->id + 1u) {
-            m->abandoned = 1u;
-            hand_over(m);
+        if (m->owner != t->id + 1u) {
+            continue;
+        }
+        m->abandoned = 1u;
+        m->owner = 0u;
+        for (uint32_t k = 0; k < KNUM_TCB; k++) {
+            ktcb_t *w = &g_k.tcb[k];
+            if (w->state == KS_BLOCKED && w->wait == KW_MUTEX && w->wait_obj == m) {
+                k_wake(w, (uint32_t)KE_ABANDONED);
+            }
         }
     }
     t->ceil_depth = 0u;

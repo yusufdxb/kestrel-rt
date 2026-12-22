@@ -57,7 +57,7 @@ static void h_task(void *a)
          * the lock, so timing only the call would hide the blocking. */
         uint32_t t_want = ts + 200u * 48u;
         kmutex_id_t m = m_res();
-        (void)kestrel_mutex_lock(m);
+        KESTREL_ASSERT(kestrel_mutex_lock(m) == KOK);
         uint32_t wait = kestrel_time32() - t_want;
         spin_ticks(20u * 48u);
         (void)kestrel_mutex_unlock(m);
@@ -90,7 +90,7 @@ static void l_task(void *a)
         uint32_t ts = kestrel_time32();
         g_inv.protocol = g_inv.want_protocol; /* safe point: H locks 200 us later, after L */
         kmutex_id_t m = m_res();
-        (void)kestrel_mutex_lock(m);
+        KESTREL_ASSERT(kestrel_mutex_lock(m) == KOK);
         spin_ticks(1000u * 48u);
         (void)kestrel_mutex_unlock(m);
         kestrel_wait_period_ts(ts);

@@ -61,6 +61,8 @@ CASES = [
     ("sp_zero", 16, "logger", "contain", 2, ["MSTKERR"], 0),
     ("sp_shared_fpu", 17, "logger", "contain", 13, [], 0),
     ("sp_top_fpu", 18, "logger", "contain", 13, [], 0),
+    ("call_with_sp_zero", 21, "logger", "contain", 2, ["MSTKERR"], 0),
+    ("call_at_stack_overflow", 21, "health", "contain", 2, ["MSTKERR"], 1),
     ("breakpoint", 19, "logger", "contain", 14, [], 0),
     ("fpu_integrity", 20, "logger", "refuse", None, [], 0),
 ]
@@ -223,6 +225,8 @@ def run_case(lk, syms, case):
                pc=hex(rec["pc"]), pc_func=func_at(syms, rec["pc"]), lr=hex(rec["lr"]), lr_func=func_at(syms, rec["lr"]),
                sp=hex(rec["sp"]), detail=hex(rec["detail"]), stack_used=rec["stack_used"],
                capture_cycles=rec["capture_cycles"], record_flags=hex(rec["flags"]))
+    if name == "breakpoint":  # the containment relies on DEBUGEVT (bit 31) being the only bit set
+        ok &= rec["hfsr"] == 0x80000000
     ok &= rec["kind"] == ckind and all(b in bits for b in cbits)
     if ckind != 8:
         ok &= rec["task"] == T[task]

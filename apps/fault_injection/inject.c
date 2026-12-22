@@ -185,6 +185,14 @@ uint8_t inject_check(uint8_t task_id)
         spin_with_sp((here | 1023u) + 1u + 72u, true); /* health and logger have 1 KB stacks */
         break;
     }
+    case INJ_CALL_BAD_SP: {
+        uint32_t here;
+        __asm volatile("mov %0, sp" : "=r"(here));
+        /* arg 1: what an ordinary overflow looks like if the next thing the task does is a call */
+        uint32_t sp = (arg == 0u) ? 0u : (here & ~1023u) + 48u;
+        __asm volatile("mov sp, %0\n svc #3\n1: b 1b" ::"r"(sp));
+        break;
+    }
     case INJ_BREAKPOINT:
         __asm volatile("bkpt #0");
         break;

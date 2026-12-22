@@ -49,7 +49,6 @@ void kestrel_main(void);
 
 /* Boot-time API (privileged, before kestrel_start). */
 typedef enum {
-    KOK_ABANDONED = 1, /* mutex acquired, but its last holder faulted: check the data it protects */
     KOK = 0,
     KE_INVAL = -1,
     KE_FULL = -2,
@@ -57,6 +56,7 @@ typedef enum {
     KE_STATE = -4,
     KE_PERM = -5,
     KE_BUSY = -6,
+    KE_ABANDONED = -7,
 } kstatus_t;
 
 kstatus_t kestrel_task_create(const kestrel_task_cfg_t *cfg);
@@ -120,13 +120,21 @@ typedef uint32_t kmutex_id_t; /* 0 = none */
 /* Boot time only. `users` is a set of KMUTEX_USER(priority). Returns 0 if a parameter is invalid,
  * the table is full, or the scheduler has started. */
 kmutex_id_t kestrel_mutex_create(uint32_t protocol, uint32_t users);
-/* A result >= 0 means that the caller now holds the mutex (KOK or KOK_ABANDONED). Otherwise:
+/* KOK is the only result with which the caller holds the mutex. Otherwise:
  * KE_INVAL: no such mutex. KE_PERM: caller is not a declared user, or does not hold it.
  * KE_STATE: already held by the caller, nested too deep, or not released in reverse order.
  * KE_BUSY (ceiling mutex only): the holder, or the holder of another mutex with the same ceiling,
- * is blocked in a sleep or wait. Holding a ceiling mutex while blocking defeats the protocol. */
-kstatus_t kestrel_mutex_lock(kmutex_id_t m);
+ * is blocked in a sleep or wait. Holding a ceiling mutex while blocking defeats the protocol.
+ * KE_ABANDONED: a task faulted while holding it, so the protected data may be half written. Every
+ * lock, now and later, is refused until a user has taken the mutex with kestrel_mutex_recover(),
+ * put the data in order and called kestrel_mutex_repaired(). */
+#define KESTREL_MUST_CHECK __attribute__((warn_unused_result))
+kstatus_t kestrel_mutex_lock(kmutex_id_t m) KESTREL_MUST_CHECK;
 kstatus_t kestrel_mutex_unlock(kmutex_id_t m);
+/* Lock an abandoned mutex; KE_STATE if it is not abandoned. It stays abandoned, also after an
+ * unlock or another fault, until the holder declares the data repaired. */
+kstatus_t kestrel_mutex_recover(kmutex_id_t m) KESTREL_MUST_CHECK;
+kstatus_t kestrel_mutex_repaired(kmutex_id_t m) KESTREL_MUST_CHECK;
 uint32_t kestrel_mutex_contentions(kmutex_id_t m); /* privileged callers */
 
 #endif

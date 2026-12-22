@@ -40,6 +40,9 @@ static void drop_lazy_fp_save(void)
 /* Somewhere harmless for PendSV to save the context of a task that is not going to run again. */
 static uint32_t *park_context(void)
 {
+    /* If the frame of a system call could not be stacked, the call is still pending behind the
+     * MemManage fault and would now run for the dead task, with the scratch stack as its frame. */
+    SCB->SHCSR &= ~SCB_SHCSR_SVCALLPENDED_Msk;
     uint32_t *top = (uint32_t *)&s_scratch_psp[32];
     k_psp_window.lo = (uint32_t)(uintptr_t)top;
     k_psp_window.span = KFP_FRAME_EXTRA; /* PendSV subtracts this if the FPU was in use */

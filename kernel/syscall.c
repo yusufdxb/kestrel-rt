@@ -22,6 +22,8 @@ enum {
     SVC_FLAGS_SET = 9,
     SVC_MUTEX_LOCK = 10,
     SVC_MUTEX_UNLOCK = 11,
+    SVC_MUTEX_RECOVER = 12,
+    SVC_MUTEX_REPAIRED = 13,
     SVC_TASK_EXIT = 14,
 };
 
@@ -122,6 +124,20 @@ kstatus_t kestrel_mutex_unlock(kmutex_id_t m)
     return (kstatus_t)(int32_t)o[0];
 }
 
+kstatus_t kestrel_mutex_recover(kmutex_id_t m)
+{
+    uint32_t o[2];
+    SVC_CALL(SVC_MUTEX_RECOVER, m, 0u, 0u, 0u, o);
+    return (kstatus_t)(int32_t)o[0];
+}
+
+kstatus_t kestrel_mutex_repaired(kmutex_id_t m)
+{
+    uint32_t o[2];
+    SVC_CALL(SVC_MUTEX_REPAIRED, m, 0u, 0u, 0u, o);
+    return (kstatus_t)(int32_t)o[0];
+}
+
 /* ---------- kernel side ---------- */
 extern uint32_t __app_shared_start, __app_shared_end;
 
@@ -151,6 +167,10 @@ void k_svc_dispatch(uint32_t *frame, uint32_t svc_num, uint32_t exc_return)
     uint32_t c0 = kcycles();
     g_k.svc_count++;
     ktcb_t *t = g_k.current;
+    if (t->state == KS_FAULTED) { /* no service may make a parked task runnable again */
+        kcrit_exit(s);
+        return;
+    }
     /* The 64-bit time read costs ~70 cycles: only the calls that need it pay for it. */
     uint64_t now = (svc_num == SVC_WAIT_PERIOD || svc_num == SVC_SLEEP || svc_num == SVC_NOW ||
                     svc_num == SVC_VOTE ||
@@ -220,10 +240,16 @@ void k_svc_dispatch(uint32_t *frame, uint32_t svc_num, uint32_t exc_return)
         break;
     }
     case SVC_MUTEX_LOCK:
-        frame[0] = (uint32_t)k_mutex_lock(t, frame, frame[0]);
+        frame[0] = (uint32_t)k_mutex_lock(t, frame, frame[0], false);
         break;
     case SVC_MUTEX_UNLOCK:
         frame[0] = (uint32_t)k_mutex_unlock(t, frame[0]);
+        break;
+    case SVC_MUTEX_RECOVER:
+        frame[0] = (uint32_t)k_mutex_lock(t, frame, frame[0], true);
+        break;
+    case SVC_MUTEX_REPAIRED:
+        frame[0] = (uint32_t)k_mutex_repaired(t, frame[0]);
         break;
     default:
         frame[0] = (uint32_t)KE_INVAL;
