@@ -15,8 +15,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Run host C tests
         run: make host-test
+      - name: The hostile-task tests detect the defects of the old kernel
+        run: tests/hostile_on_old_kernel.sh
 
   rta-and-timing-tools:
     name: RTA & External Timing Validation Tests
@@ -45,15 +49,18 @@ jobs:
         with:
           fetch-depth: 0
       - name: Install ARM toolchain, cppcheck, clang-format-14, pyelftools
+        timeout-minutes: 18
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            gcc-arm-none-eabi \
-            binutils-arm-none-eabi \
-            libnewlib-arm-none-eabi \
-            cppcheck \
-            clang-format-14 \
-            python3-pyelftools
+          # A package mirror sometimes accepts the connection and then sends nothing.
+          pkgs="gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi cppcheck clang-format-14
+                python3-pyelftools"
+          opts="-o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20"
+          for attempt in 1 2 3; do
+            sudo timeout -k 10 90 apt-get $opts update &&
+              sudo timeout -k 10 240 apt-get $opts install -y --no-install-recommends $pkgs && break
+            [ "$attempt" = 3 ] && exit 1
+            sudo dpkg --configure -a
+          done
           sudo ln -sf /usr/bin/clang-format-14 /usr/local/bin/clang-format
       - name: Run static analysis and format check
         run: make lint || { cat /tmp/kestrel_fmt.txt 2>/dev/null; exit 1; }
@@ -63,5 +70,16 @@ jobs:
         run: TOOLCHAIN=arm-none-eabi- make APP=phase2
       - name: Build priority-inversion demo firmware + image gate
         run: TOOLCHAIN=arm-none-eabi- make APP=inversion
-      - name: Default images are byte-identical to the validated release; opt-in builds compile
-        run: TOOLCHAIN=arm-none-eabi- scripts/compare_images.sh phase2-go-v1.0
+      # The byte comparison with the release (scripts/compare_images.sh) is gone on purpose: the kernel
+      # differs from the release image here, see docs/HARDENING.md.
+      - name: Opt-in builds compile
+        run: |
+          for flag in KESTREL_EXP_SINGLE_ALARM KESTREL_TIMING_PINS; do
+            TOOLCHAIN=arm-none-eabi- make APP=benchmark VARIANT=_$flag EXTRA_CFLAGS=-D$flag=1
+          done
+      - name: Attack the built images in an emulator
+        run: |
+          python3 -m venv emu && emu/bin/pip install -q unicorn==2.1.4 pyelftools==0.33
+          emu/bin/python tests/emulate_switch.py build/benchmark/kestrel.elf
+          emu/bin/python tests/emulate_switch.py build/phase2/kestrel.elf
+          emu/bin/python tests/emulate_switch.py build/inversion/kestrel.elf

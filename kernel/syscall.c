@@ -22,6 +22,8 @@ enum {
     SVC_FLAGS_SET = 9,
     SVC_MUTEX_LOCK = 10,
     SVC_MUTEX_UNLOCK = 11,
+    SVC_MUTEX_RECOVER = 12,
+    SVC_MUTEX_REPAIRED = 13,
     SVC_TASK_EXIT = 14,
 };
 
@@ -108,38 +110,55 @@ void kestrel_flags_set(kflags_t *f, uint32_t bits)
     SVC_CALL(SVC_FLAGS_SET, (uint32_t)(uintptr_t)f, bits, 0u, 0u, o);
 }
 
-kstatus_t kestrel_mutex_lock(kmutex_t *m)
+kstatus_t kestrel_mutex_lock(kmutex_id_t m)
 {
     uint32_t o[2];
-    SVC_CALL(SVC_MUTEX_LOCK, (uint32_t)(uintptr_t)m, 0u, 0u, 0u, o);
+    SVC_CALL(SVC_MUTEX_LOCK, m, 0u, 0u, 0u, o);
     return (kstatus_t)(int32_t)o[0];
 }
 
-kstatus_t kestrel_mutex_unlock(kmutex_t *m)
+kstatus_t kestrel_mutex_unlock(kmutex_id_t m)
 {
     uint32_t o[2];
-    SVC_CALL(SVC_MUTEX_UNLOCK, (uint32_t)(uintptr_t)m, 0u, 0u, 0u, o);
+    SVC_CALL(SVC_MUTEX_UNLOCK, m, 0u, 0u, 0u, o);
+    return (kstatus_t)(int32_t)o[0];
+}
+
+kstatus_t kestrel_mutex_recover(kmutex_id_t m)
+{
+    uint32_t o[2];
+    SVC_CALL(SVC_MUTEX_RECOVER, m, 0u, 0u, 0u, o);
+    return (kstatus_t)(int32_t)o[0];
+}
+
+kstatus_t kestrel_mutex_repaired(kmutex_id_t m)
+{
+    uint32_t o[2];
+    SVC_CALL(SVC_MUTEX_REPAIRED, m, 0u, 0u, 0u, o);
     return (kstatus_t)(int32_t)o[0];
 }
 
 /* ---------- kernel side ---------- */
 extern uint32_t __app_shared_start, __app_shared_end;
 
+/* `size - 1` cannot reach past `end`, whatever `a` is: no sum of caller-controlled values. Kernel
+ * objects are words, so a misaligned address is refused as well. */
 bool k_user_ptr_ok(const ktcb_t *caller, const void *p, uint32_t size)
 {
     uintptr_t a = (uintptr_t)p;
+    uintptr_t start = (uintptr_t)&__app_shared_start;
+    uintptr_t end = (uintptr_t)&__app_shared_end;
     if (caller->privileged) {
-        return a >= 0x20000000u && a + size <= 0x20008000u;
+        start = 0x20000000u;
+        end = 0x20008000u;
     }
-    return a >= (uintptr_t)&__app_shared_start && a + size <= (uintptr_t)&__app_shared_end;
+    return (a & 3u) == 0u && a >= start && a < end && size <= end - a;
 }
 
-/* flags.c / mutex.c */
+/* flags.c */
 uint32_t k_flags_wait(ktcb_t *t, uint32_t *frame, kflags_t *f, uint32_t mask, uint32_t mode,
                       uint32_t timeout_us, uint64_t now);
 void k_flags_set_locked(kflags_t *f, uint32_t bits);
-int32_t k_mutex_lock(ktcb_t *t, uint32_t *frame, kmutex_t *m);
-int32_t k_mutex_unlock(ktcb_t *t, kmutex_t *m);
 
 void k_svc_dispatch(uint32_t *frame, uint32_t svc_num, uint32_t exc_return)
 {
@@ -148,6 +167,10 @@ void k_svc_dispatch(uint32_t *frame, uint32_t svc_num, uint32_t exc_return)
     uint32_t c0 = kcycles();
     g_k.svc_count++;
     ktcb_t *t = g_k.current;
+    if (t->state == KS_FAULTED) { /* no service may make a parked task runnable again */
+        kcrit_exit(s);
+        return;
+    }
     /* The 64-bit time read costs ~70 cycles: only the calls that need it pay for it. */
     uint64_t now = (svc_num == SVC_WAIT_PERIOD || svc_num == SVC_SLEEP || svc_num == SVC_NOW ||
                     svc_num == SVC_VOTE ||
@@ -216,18 +239,18 @@ void k_svc_dispatch(uint32_t *frame, uint32_t svc_num, uint32_t exc_return)
         }
         break;
     }
-    case SVC_MUTEX_LOCK: {
-        kmutex_t *m = (kmutex_t *)(uintptr_t)frame[0];
-        frame[0] = k_user_ptr_ok(t, m, sizeof(*m)) ? (uint32_t)k_mutex_lock(t, frame, m)
-                                                   : (uint32_t)KE_PERM;
+    case SVC_MUTEX_LOCK:
+        frame[0] = (uint32_t)k_mutex_lock(t, frame, frame[0], false);
         break;
-    }
-    case SVC_MUTEX_UNLOCK: {
-        kmutex_t *m = (kmutex_t *)(uintptr_t)frame[0];
-        frame[0] =
-            k_user_ptr_ok(t, m, sizeof(*m)) ? (uint32_t)k_mutex_unlock(t, m) : (uint32_t)KE_PERM;
+    case SVC_MUTEX_UNLOCK:
+        frame[0] = (uint32_t)k_mutex_unlock(t, frame[0]);
         break;
-    }
+    case SVC_MUTEX_RECOVER:
+        frame[0] = (uint32_t)k_mutex_lock(t, frame, frame[0], true);
+        break;
+    case SVC_MUTEX_REPAIRED:
+        frame[0] = (uint32_t)k_mutex_repaired(t, frame[0]);
+        break;
     default:
         frame[0] = (uint32_t)KE_INVAL;
         break;

@@ -74,7 +74,7 @@ Check the hash before each flash.
 |---|---|---|
 | A. Nominal | 5 per build and image, 120 s each (600,000 control jobs; every run crosses the 89.5 s counter wrap) | start latency p50, p99, max; interrupts per control job; timer interrupt and latency histograms; misses; watchdog feeds |
 | B. Deadline alarm | 20 injections per build, `--inject 12:control:1` | misses and overruns counted per injection |
-| C. Faults | `python3 host/fault_campaign.py`, all 17 cases, once per build, `benchmark` image only | outcome of each case, `results/fault_campaign.json` |
+| C. Faults | `python3 host/fault_campaign.py --out NAME.json`, all cases, once per build, `benchmark` image only | outcome of each case |
 
 The fix is **accepted for adoption** only if all of these hold:
 

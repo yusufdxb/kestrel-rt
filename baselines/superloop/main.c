@@ -21,10 +21,8 @@ enum { T_CONTROL = 0, T_SAFETY, T_SENSOR, T_COMMS, T_HEALTH, T_LOGGER };
 
 static ctrl_state_t g_ctrl_state;
 static sensor_msg_t g_sensor_state;
-static sensor_msg_t mb_sensor_data;
-static kmailbox_t mb_sensor = {0, sizeof(sensor_msg_t), (volatile uint8_t *)&mb_sensor_data, 0, 0};
-static ctrl_state_t mb_ctrl_data;
-static kmailbox_t mb_ctrl = {0, sizeof(ctrl_state_t), (volatile uint8_t *)&mb_ctrl_data, 0, 0};
+KMAILBOX_DEFINE(mb_sensor, sensor_msg_t);
+KMAILBOX_DEFINE(mb_ctrl, ctrl_state_t);
 static volatile uint32_t s_frame; /* advanced by the frame ISR */
 static volatile uint32_t s_next_cmp;
 static uint32_t s_overruns;

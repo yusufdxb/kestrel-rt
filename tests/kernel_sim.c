@@ -10,7 +10,7 @@
  *   ntasks nmutex nirq alarm pendsv svc horizon_us counter_preload read_step latency
  *   (read_step: cycles that pass at every timer register access inside kernel code;
  *   latency: extra delay before a timer interrupt that arrives while the CPU is idle is taken)
- *   mutex: protocol ceiling
+ *   mutex: protocol users (bit p: the task with priority p)
  *   irq:   cost spacing offset jitter burst window window_jitter (cycles)
  *          every other arrival is late by the jitter; with burst > 0, arrivals stop after that
  *          many until the next reset, one per window, every other one late by window_jitter
@@ -31,9 +31,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-int32_t k_mutex_lock(ktcb_t *t, uint32_t *frame, kmutex_t *m);
-int32_t k_mutex_unlock(ktcb_t *t, kmutex_t *m);
 
 /* ---- simulated hardware ---- */
 #define MAX_SEG 64
@@ -61,7 +58,6 @@ static uint32_t s_ndev, s_nt, s_nm, s_svc;
 static uint32_t s_offset[KESTREL_MAX_TASKS], s_latency;
 static uint32_t s_read_step, s_empty, s_ticks;
 static prog_t s_prog[KESTREL_MAX_TASKS];
-static kmutex_t s_mtx[8];
 static jmp_buf s_started;
 static uint32_t s_stacks[KESTREL_MAX_TASKS][256] __attribute__((aligned(1024)));
 
@@ -234,10 +230,10 @@ static void do_svc(ktcb_t *t, prog_t *p, char op, uint32_t arg)
         k_reschedule();
         break;
     case 'L':
-        rc = k_mutex_lock(t, p->frame, &s_mtx[arg]);
+        rc = k_mutex_lock(t, p->frame, arg + 1u, false);
         break;
     case 'U':
-        rc = k_mutex_unlock(t, &s_mtx[arg]);
+        rc = k_mutex_unlock(t, arg + 1u);
         break;
     default:
         die("bad op");
@@ -330,9 +326,10 @@ static bool run_set(void)
     memset(s_prog, 0, sizeof(s_prog));
     s_cmp_pending = s_ovf_pending = false;
     for (uint32_t i = 0; i < s_nm; i++) {
-        uint8_t proto = (uint8_t)rd();
-        uint8_t ceil = (uint8_t)rd();
-        s_mtx[i] = (kmutex_t){proto, ceil, 0u, 0u, 0u};
+        uint32_t proto = rd();
+        if (kestrel_mutex_create(proto, rd()) != i + 1u) {
+            die("mutex rejected");
+        }
     }
     uint64_t dev_off[MAX_IRQ];
     for (uint32_t i = 0; i < s_ndev; i++) {

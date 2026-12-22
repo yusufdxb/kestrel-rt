@@ -21,10 +21,11 @@ typedef struct {
     volatile uint32_t samples;
     volatile uint64_t wait_sum_ticks;
     volatile uint8_t want_protocol;
+    volatile uint8_t protocol; /* the mutex in use: written by L only, before it locks */
 } inv_stats_t;
 
-KESTREL_SHARED static kmutex_t m_res = {KMUTEX_PLAIN, 7u, 0u, 0u, 0u};
-KESTREL_SHARED static inv_stats_t g_inv = {0u, 0u, 0u, 0u, KMUTEX_PLAIN};
+KESTREL_SHARED static kmutex_id_t g_inv_ids[2]; /* plain, ceiling: created at boot */
+KESTREL_SHARED static inv_stats_t g_inv = {0u, 0u, 0u, 0u, KMUTEX_PLAIN, KMUTEX_PLAIN};
 KESTREL_SHARED static volatile uint32_t g_sink;
 
 KESTREL_STACK(stk_h, 1024);
@@ -40,6 +41,11 @@ static void spin_ticks(uint32_t ticks)
     }
 }
 
+static kmutex_id_t m_res(void)
+{
+    return g_inv.protocol == KMUTEX_CEILING ? g_inv_ids[1] : g_inv_ids[0];
+}
+
 static void h_task(void *a)
 {
     (void)a;
@@ -50,10 +56,11 @@ static void h_task(void *a)
          * the lock call: under the ceiling protocol H is kept from running at all while L holds
          * the lock, so timing only the call would hide the blocking. */
         uint32_t t_want = ts + 200u * 48u;
-        (void)kestrel_mutex_lock(&m_res);
+        kmutex_id_t m = m_res();
+        KESTREL_ASSERT(kestrel_mutex_lock(m) == KOK);
         uint32_t wait = kestrel_time32() - t_want;
         spin_ticks(20u * 48u);
-        (void)kestrel_mutex_unlock(&m_res);
+        (void)kestrel_mutex_unlock(m);
         g_inv.wait_last_ticks = wait;
         if (wait > g_inv.wait_max_ticks) {
             g_inv.wait_max_ticks = wait;
@@ -81,12 +88,11 @@ static void l_task(void *a)
     (void)a;
     for (;;) {
         uint32_t ts = kestrel_time32();
-        if (m_res.owner == 0u && m_res.protocol != g_inv.want_protocol) {
-            m_res.protocol = g_inv.want_protocol; /* safe point: nobody holds the mutex */
-        }
-        (void)kestrel_mutex_lock(&m_res);
+        g_inv.protocol = g_inv.want_protocol; /* safe point: H locks 200 us later, after L */
+        kmutex_id_t m = m_res();
+        KESTREL_ASSERT(kestrel_mutex_lock(m) == KOK);
         spin_ticks(1000u * 48u);
-        (void)kestrel_mutex_unlock(&m_res);
+        (void)kestrel_mutex_unlock(m);
         kestrel_wait_period_ts(ts);
     }
 }
@@ -114,8 +120,8 @@ void kestrel_app_command(uint8_t cmd, const uint8_t *p, uint16_t len)
         kput32(&out[4], g_inv.wait_last_ticks);
         kput32(&out[8], g_inv.samples);
         kput32(&out[12], (uint32_t)g_inv.wait_sum_ticks);
-        kput32(&out[16], m_res.protocol);
-        kput32(&out[20], m_res.contentions);
+        kput32(&out[16], g_inv.protocol);
+        kput32(&out[20], kestrel_mutex_contentions(m_res()));
         (void)telemetry_send(KF_RESULT, out, sizeof(out));
     }
 }
@@ -130,6 +136,12 @@ static const kestrel_task_cfg_t k_tasks[] = {
 
 void kestrel_main(void)
 {
+    const uint32_t users = KMUTEX_USER(7u) | KMUTEX_USER(2u); /* H and L */
+    g_inv_ids[0] = kestrel_mutex_create(KMUTEX_PLAIN, users);
+    g_inv_ids[1] = kestrel_mutex_create(KMUTEX_CEILING, users);
+    if (g_inv_ids[0] == 0u || g_inv_ids[1] == 0u) {
+        kestrel_panic(0x1AFu);
+    }
     for (uint32_t i = 0; i < sizeof(k_tasks) / sizeof(k_tasks[0]); i++) {
         if (kestrel_task_create(&k_tasks[i]) != KOK) {
             kestrel_panic(0x1A0u + i);

@@ -336,7 +336,7 @@ class SourceSync(unittest.TestCase):
             ("phase1", "kernel/scheduler/sched.c", "uint64_t next = g_k.next_supervisor;", "uint64_t next = KNO_TIME;"),
             ("inversion", "kernel/ipc/mutex.c", "2u * m->ceiling + 1u", "2u * m->ceiling"),
             ("inversion", "apps/inversion/main.c", "spin_ticks(1000u * 48u)", "spin_ticks(2000u * 48u)"),
-            ("inversion", "apps/inversion/main.c", "KMUTEX_PLAIN, 7u", "KMUTEX_PLAIN, 6u"),
+            ("inversion", "apps/inversion/main.c", "KMUTEX_USER(7u)", "KMUTEX_USER(6u)"),
         ]
         for edit in edits:
             with self.subTest(edit[1:]):

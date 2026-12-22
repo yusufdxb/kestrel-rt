@@ -30,6 +30,42 @@ uint32_t kfault_last_capture_total(void)
 }
 static uint64_t s_scratch_psp[32] __attribute__((aligned(8)));
 
+/* Forget a pending lazy save of S0-S15: it would write to the stack of a task that is not going to
+ * run again, perhaps outside its stack, and fault in the next handler that touches the FPU. */
+static void drop_lazy_fp_save(void)
+{
+    FPU->FPCCR &= ~FPU_FPCCR_LSPACT_Msk;
+}
+
+/* Somewhere harmless for PendSV to save the context of a task that is not going to run again. */
+static uint32_t *park_context(void)
+{
+    /* If the frame of a system call could not be stacked, the call is still pending behind the
+     * MemManage fault and would now run for the dead task, with the scratch stack as its frame. */
+    SCB->SHCSR &= ~SCB_SHCSR_SVCALLPENDED_Msk;
+    uint32_t *top = (uint32_t *)&s_scratch_psp[32];
+    k_psp_window.lo = (uint32_t)(uintptr_t)top;
+    k_psp_window.span = KFP_FRAME_EXTRA; /* PendSV subtracts this if the FPU was in use */
+    return top;
+}
+
+/* PendSV found the PSP outside the stack of the running task. Nothing has been written through it.
+ * The task cannot be resumed: park it, or reset if it is critical or privileged. */
+uint32_t *k_psp_violation(uint32_t *psp)
+{
+    static const uint32_t no_frame[8];
+    kcrit_t s = kcrit_enter();
+    ktcb_t *t = g_k.current;
+    drop_lazy_fp_save();
+    t->sp = 0;
+    kfault_record_software(t, no_frame, KFAULT_STACK_POINTER, (uint32_t)(uintptr_t)psp);
+    t->faults++;
+    k_task_fault(t, KFAULT_STACK_POINTER);
+    uint32_t *scratch = park_context();
+    kcrit_exit(s);
+    return scratch;
+}
+
 void kfault_init(void)
 {
     /* Separate handlers for MemManage/BusFault/UsageFault (instead of escalating to HardFault);
@@ -85,7 +121,7 @@ static void clear_cfsr(void)
 static bool frame_readable(const uint32_t *f)
 {
     uintptr_t a = (uintptr_t)f;
-    return a >= 0x20000000u && a + 32u <= 0x20008000u && (a & 3u) == 0u;
+    return a >= 0x20000000u && a <= 0x20008000u - 32u && (a & 3u) == 0u;
 }
 
 static void __attribute__((noreturn)) fatal_reset(void)
@@ -101,6 +137,7 @@ void kfault_dispatch(uint32_t *frame, uint32_t exc_return, uint32_t ipsr, uint32
     __DSB();
     __ISB();
     s_faults++;
+    drop_lazy_fp_save();
 
     kcrash_record_t r;
     for (uint32_t i = 0; i < sizeof(r) / 4u; i++) {
@@ -114,6 +151,9 @@ void kfault_dispatch(uint32_t *frame, uint32_t exc_return, uint32_t ipsr, uint32
                                     : KFAULT_USAGE);
     r.exc_return = exc_return;
     fill_system(&r);
+    if (r.kind == KFAULT_HARD && r.hfsr == SCB_HFSR_DEBUGEVT_Msk) {
+        r.kind = KFAULT_BREAKPOINT; /* BKPT without a debugger, and nothing else */
+    }
     bool thread_psp = (exc_return & 0x4u) != 0u;
     ktcb_t *t = g_k.started ? g_k.current : 0;
     r.task = (thread_psp && t != 0) ? t->id : 0xFFu;
@@ -152,7 +192,7 @@ void kfault_dispatch(uint32_t *frame, uint32_t exc_return, uint32_t ipsr, uint32
     kcrit_t s = kcrit_enter();
     t->faults++;
     k_task_fault(t, r.kind); /* emits TE_FAULT */
-    __set_PSP((uint32_t)(uintptr_t)&s_scratch_psp[32]);
+    __set_PSP((uint32_t)(uintptr_t)park_context());
     SCB->ICSR = SCB_ICSR_PENDSVSET_Msk;
     kcrit_exit(s);
     MPU->CTRL = mpu_ctrl;
@@ -213,6 +253,7 @@ void k_task_fault(ktcb_t *t, uint16_t kind)
     if (t->critical || t->privileged) {
         fatal_reset();
     }
+    k_mutex_abandon(t);
     t->state = KS_FAULTED;
     t->job_active = false;
     g_k.ready_levels &= ~(1u << t->level);

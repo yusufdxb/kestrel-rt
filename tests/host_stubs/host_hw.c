@@ -13,6 +13,10 @@
 host_mstp_t host_mstp;
 host_icu_t host_icu;
 host_scb_t host_scb;
+host_adc_t host_adc;
+host_pfs_t host_pfs;
+host_pmisc_t host_pmisc;
+host_gpt_t host_gpt2;
 void (*hw_read_hook)(void);
 
 void host_hw_init(void)

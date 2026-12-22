@@ -74,18 +74,24 @@ def parse_tasks(app: str) -> list[dict]:
 
 
 def parse_mutexes(app: str) -> list[dict]:
-    """Mutex objects and whether the app can switch their protocol at run time."""
+    """kestrel_mutex_create() calls. The kernel computes the ceiling as the highest user priority."""
     text = read(app)
+    calls = re.findall(r"=\s*kestrel_mutex_create\(KMUTEX_(\w+),\s*([^;]*?)\);", text)
+    sets = {n: [int(p) for p in re.findall(r"KMUTEX_USER\((\d+)u\)", v)]
+            for n, v in re.findall(r"const uint32_t (\w+) = ([^;]*KMUTEX_USER[^;]*);", text)}
+    names = {t["priority"]: t["name"] for t in parse_tasks(app)}
+    lockers = {n.upper() for n, body in re.findall(
+        r"static void (\w+)_task\(void \*\w+\)\s*\{(.*?)\n\}", text, flags=re.S)
+        if "kestrel_mutex_lock(" in body}
     out = []
-    for name, proto, ceiling in re.findall(
-            r"kmutex_t\s+(\w+)\s*=\s*\{\s*KMUTEX_(\w+)\s*,\s*(\d+)u", text):
-        out.append({"name": name, "boot_protocol": proto.lower(), "ceiling": int(ceiling),
-                    "switchable": bool(re.search(rf"{name}\.protocol\s*=[^=]", text)),
-                    "users": sorted(set(re.findall(r"static void (\w+)_task\(void \*\w+\)\s*\{(?:(?!static "
-                                                   r"void).)*?kestrel_mutex_lock\(&" + name, text,
-                                                   flags=re.S)))})
-    if len(out) != len(re.findall(r"\bkmutex_t\s+\w+", text)):
-        raise ModelError(f"{app}: mutex definition not understood")
+    for protocol, users in calls:
+        prios = sets.get(users.strip()) or [int(p) for p in re.findall(r"KMUTEX_USER\((\d+)u\)", users)]
+        if not prios or {names.get(p) for p in prios} != lockers:
+            raise ModelError(f"{app}: declared mutex users {prios} are not the tasks that lock")
+        out.append({"protocol": protocol.lower(), "ceiling": max(prios),
+                    "users": sorted(names[p] for p in prios)})
+    if len(out) != text.count("kestrel_mutex_create("):
+        raise ModelError(f"{app}: mutex creation not understood")
     return out
 
 
@@ -314,8 +320,9 @@ def build(model: dict, *, margin: float | None = None, exec_margin: float | None
                           n_susp=len(sleeps), susp=sum(sleeps) * us, critical=t["critical"]))
     mutexes = []
     for x in der["mutexes"]:
-        protocol = spec.get("mutex_protocol", x["boot_protocol"])
+        if x["protocol"] != spec["mutex_protocol"]:
+            continue  # the demo creates one mutex per protocol and uses one at a time
         # The whole job is an upper limit for the time the mutex is held.
-        cs = {u.upper(): bodies[u.upper()] for u in x["users"]}
-        mutexes.append(Mutex(x["name"], protocol, x["ceiling"], cs))
+        cs = {u: bodies[u] for u in x["users"]}
+        mutexes.append(Mutex(x["protocol"], x["protocol"], x["ceiling"], cs))
     return System(tuple(tasks), tuple(mutexes), interrupts(model, enable), kernel)

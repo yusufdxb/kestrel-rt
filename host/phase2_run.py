@@ -98,6 +98,9 @@ def main():
     ap.add_argument("--settle", type=float, default=3.0)
     a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
+    for old in (OUT / f"{a.name}.json", ROOT / "results" / f"p2_{a.name}.json"):
+        if old.exists():
+            sys.exit(f"{old} exists: recorded runs are not overwritten, choose another name")
 
     pre_ra4 = ra4_snapshot()
     pre_esp = None if a.no_esp else esp_snapshot(20)

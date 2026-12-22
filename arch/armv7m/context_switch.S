@@ -36,7 +36,17 @@ PendSV_Handler:
     ldr     r1, =k_pendsv_entry
     str     r12, [r1]
 
+    /* The task chose this PSP. Storing below it is only safe inside the task's own stack. */
     mrs     r0, psp
+    ldr     r1, =k_psp_window
+    ldrd    r1, r2, [r1]
+    tst     lr, #0x10              /* FP frame: 72 more bytes above PSP, saved lazily later */
+    it      eq
+    subeq   r2, #72                /* KFP_FRAME_EXTRA */
+    subs    r1, r0, r1             /* PSP - lo, unsigned, so a PSP below lo is far above span */
+    cmp     r1, r2
+    bhi     2f
+
     tst     lr, #0x10              /* EXC_RETURN[4] == 0: extended frame, FP context active */
     it      eq
     vstmdbeq r0!, {s16-s31}
@@ -44,7 +54,7 @@ PendSV_Handler:
     mov     r2, lr
     stmdb   r0!, {r2-r11}
 
-    bl      kestrel_sched_switch   /* r0 = saved PSP in, next task's PSP out */
+1:  bl      kestrel_sched_switch   /* r0 = saved PSP in, next task's PSP out */
 
     ldmia   r0!, {r2-r11}
     msr     control, r3            /* nPRIV of the incoming task */
@@ -59,6 +69,9 @@ PendSV_Handler:
     ldr     r1, =k_pendsv_exit
     str     r12, [r1]
     bx      r2
+
+2:  bl      k_psp_violation        /* returns a scratch PSP; the task will not run again */
+    b       1b
     .size PendSV_Handler, .-PendSV_Handler
 
 /* SVC: decode the immediate from the SVC instruction and pass the caller's stacked frame to C. */

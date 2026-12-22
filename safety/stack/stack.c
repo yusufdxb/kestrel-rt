@@ -12,6 +12,11 @@ void kstack_prepare(ktcb_t *t)
         base[i] = KSTACK_FILL;
     }
     base[KSTACK_GUARD_WORDS] = KSTACK_CANARY;
+    /* Lowest PSP: room above the canary for the largest context PendSV can save. */
+    uint32_t bottom = (uint32_t)(uintptr_t)&base[KSTACK_GUARD_WORDS + 1u];
+    uint32_t top = (uint32_t)(uintptr_t)base + t->cfg->stack_size;
+    t->psp_window.lo = bottom + KSWITCH_FRAME_MAX;
+    t->psp_window.span = top - 32u - t->psp_window.lo; /* a hardware frame is above PSP */
 }
 
 bool kstack_canary_ok(const ktcb_t *t)

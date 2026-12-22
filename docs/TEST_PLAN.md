@@ -18,16 +18,17 @@ Linux host; **pending** = not yet executed. Nothing is marked HW without a resul
 | test_task_create | real `task.c`: rejected task parameters; real `sched.c`: skip-on-overrun and the release grid |
 | test_timebase_hw | real `timebase.c` on a counter that moves between register reads: no lost alarm, monotonic time across the wrap |
 | test_supervisor_stack | real `supervisor.c` and `stack.c`: watchdog feeding, latching, degraded flags, canary, high water |
+| test_hostile_task | real system-call dispatcher and ADC interrupt under a hostile task: forged objects, edge addresses, random calls, damaged ring |
 | test_timebase_stress, test_xlink_stress | sequence and clock wraps, session eviction, rate limit under overload |
 | kernel_sim | not a test by itself: runs the real scheduler on simulated hardware for `tools/rta` |
 
-`make mutation-test` breaks 30 lines of kernel, supervisor, timebase, stack and link source, one at a time, and
+`make mutation-test` breaks 44 lines of kernel, driver and link source, one at a time, and
 requires a test to fail for each.
 Static analysis: `scripts/lint.sh` (cppcheck warning/performance/portability, clang-format): clean.
 Deliberate faults in the injector carry justified inline suppressions.
 
 ## F. Fault injection - HW (`host/fault_campaign.py`)
-17 cases. Contained cases target noncritical unprivileged tasks (health, logger): the task must be parked
+17 recorded cases, plus 15 for misuse of kernel services and the FPU that have not run yet (docs/HARDENING.md). Contained cases target noncritical unprivileged tasks (health, logger): the task must be parked
 FAULTED, no reset, control must keep every deadline, and the crash record must be retrievable at once.
 Reset cases target critical or privileged tasks: the board must reset, and the record must be retrieved
 after reboot with the right class and reset cause.

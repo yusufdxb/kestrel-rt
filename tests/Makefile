@@ -2,15 +2,17 @@
 # SPSC queue under real concurrency. `make -C tests` from the repo root.
 CC ?= cc
 ROOT := ..
+# Set to nothing by the mutation check, where a warning must not count as a caught mutation.
+WERROR := -Werror
 CFLAGS := -std=c17 -O1 -g -Wall -Wextra $(WERROR) -Wconversion -Wshadow -I$(ROOT) -DKESTREL_HOST_TEST
 SAN := -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all
 BUILD := build
-WERROR := -Werror
 
 PORTABLE := $(ROOT)/trace/frame.c $(ROOT)/trace/crc16.c $(ROOT)/safety/crashlog/crc32.c $(ROOT)/link/xlink.c
 TESTS := test_spsc test_mailbox test_frame test_crc test_timebase test_khist test_xlink \
          test_timebase_stress test_xlink_stress
-KERNEL_TESTS := test_mutex_ipcp test_supervisor_stack test_timebase_hw test_task_create
+KERNEL_TESTS := test_mutex_ipcp test_supervisor_stack test_timebase_hw test_task_create \
+                test_hostile_task
 
 all: run
 
@@ -27,13 +29,27 @@ $(BUILD)/test_mutex_ipcp: SRC := $(filter %/sched.c %/mutex.c %/stats.c %/timeba
 $(BUILD)/test_supervisor_stack: SRC := $(filter %/supervisor.c %/stack.c,$(KERNEL_SRC))
 $(BUILD)/test_timebase_hw: SRC := $(filter %/timebase_host.c %/stats.c,$(KERNEL_SRC))
 $(BUILD)/kernel_sim $(BUILD)/test_task_create: SRC := $(KERNEL_SRC)
-$(addprefix $(BUILD)/,$(KERNEL_TESTS) kernel_sim): $(BUILD)/%: %.c $(KERNEL_SRC) $(HOST_HW) test_util.h
+$(addprefix $(BUILD)/,$(filter-out test_hostile_task,$(KERNEL_TESTS)) kernel_sim): $(BUILD)/%: %.c $(KERNEL_SRC) $(HOST_HW) test_util.h
 	@mkdir -p $(BUILD)
 	$(CC) -Ihost_stubs $(CFLAGS) $(SAN) -no-pie $< $(SRC) host_stubs/host_hw.c -o $@
 
 # The same simulator with the experimental single-alarm change compiled in.
 $(BUILD)/kernel_sim_single_alarm: kernel_sim.c $(KERNEL_SRC) $(HOST_HW)
 	$(CC) -DKESTREL_EXP_SINGLE_ALARM -Ihost_stubs $(CFLAGS) $(SAN) -no-pie $< $(KERNEL_SRC) host_stubs/host_hw.c -o $@
+
+# The kernel half of syscall.c (the task half is ARM system-call wrappers), with addresses computed in
+# 32 bits as on the target. With 64-bit arithmetic an overflowing range check would look correct.
+$(BUILD)/syscall_host.c: $(ROOT)/kernel/syscall.c
+	@mkdir -p $(BUILD)
+	{ echo '#pragma GCC diagnostic ignored "-Wpointer-to-int-cast"'; \
+	  echo '#pragma GCC diagnostic ignored "-Wint-to-pointer-cast"'; \
+	  sed -e '/^\/\* -* task side/,/^\/\* -* kernel side/d' -e 's/uintptr_t/uint32_t/g' $<; } > $@
+HOSTILE_SRC := $(KERNEL_SRC) $(ROOT)/kernel/ipc/flags.c \
+               $(ROOT)/drivers/adc/adc.c $(BUILD)/syscall_host.c
+$(BUILD)/test_hostile_task: test_hostile_task.c $(HOSTILE_SRC) $(HOST_HW) test_util.h
+	$(CC) -Ihost_stubs $(CFLAGS) $(SAN) -no-pie '-DKESTREL_SHARED=__attribute__((section("app_shared")))' \
+	  -Wl,--defsym=__app_shared_start=0x20006000 -Wl,--defsym=__app_shared_end=0x20006800 \
+	  $< $(HOSTILE_SRC) host_stubs/host_hw.c -o $@
 
 $(BUILD)/%: %.c $(PORTABLE) test_util.h
 	@mkdir -p $(BUILD)

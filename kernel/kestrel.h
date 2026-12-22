@@ -56,6 +56,7 @@ typedef enum {
     KE_STATE = -4,
     KE_PERM = -5,
     KE_BUSY = -6,
+    KE_ABANDONED = -7,
 } kstatus_t;
 
 kstatus_t kestrel_task_create(const kestrel_task_cfg_t *cfg);
@@ -104,19 +105,36 @@ uint32_t kestrel_flags_wait(kflags_t *f, uint32_t mask, uint32_t mode, uint32_t 
 void kestrel_flags_set(kflags_t *f, uint32_t bits);     /* tasks */
 void kestrel_flags_set_isr(kflags_t *f, uint32_t bits); /* ISRs (privileged) */
 
-/* Mutex. Protocol chosen per object:
- *   KMUTEX_PLAIN   : blocking, FIFO-by-priority handoff, NO inversion control (demonstrator only)
- *   KMUTEX_CEILING : immediate priority ceiling protocol; ceiling = highest user priority */
-typedef struct {
-    uint8_t protocol;
-    uint8_t ceiling;        /* KMUTEX_CEILING: max priority of any task that locks it */
-    volatile uint8_t owner; /* task id + 1; 0 = free */
-    uint8_t reserved;
-    uint32_t contentions;
-} kmutex_t;
-#define KMUTEX_PLAIN   0u
-#define KMUTEX_CEILING 1u
-kstatus_t kestrel_mutex_lock(kmutex_t *m);
-kstatus_t kestrel_mutex_unlock(kmutex_t *m);
+/* Mutex. The object lives in kernel memory; tasks hold only a small handle. A handle is not a
+ * secret: the kernel checks on every call that it exists and that the caller is a declared user.
+ *   KMUTEX_PLAIN   : blocking, priority-ordered handoff, NO inversion control (demonstrator only)
+ *   KMUTEX_CEILING : immediate priority ceiling protocol; the kernel computes the ceiling as the
+ *                    highest declared user priority, so it cannot be set too high or too low.
+ * A task may hold up to KESTREL_MAX_HELD ceiling mutexes and must release them in reverse order. */
+#define KESTREL_MAX_MUTEXES 8u
+#define KESTREL_MAX_HELD    4u
+#define KMUTEX_PLAIN        0u
+#define KMUTEX_CEILING      1u
+#define KMUTEX_USER(prio)   (1u << (prio))
+typedef uint32_t kmutex_id_t; /* 0 = none */
+/* Boot time only. `users` is a set of KMUTEX_USER(priority). Returns 0 if a parameter is invalid,
+ * the table is full, or the scheduler has started. */
+kmutex_id_t kestrel_mutex_create(uint32_t protocol, uint32_t users);
+/* KOK is the only result with which the caller holds the mutex. Otherwise:
+ * KE_INVAL: no such mutex. KE_PERM: caller is not a declared user, or does not hold it.
+ * KE_STATE: already held by the caller, nested too deep, or not released in reverse order.
+ * KE_BUSY (ceiling mutex only): the holder, or the holder of another mutex with the same ceiling,
+ * is blocked in a sleep or wait. Holding a ceiling mutex while blocking defeats the protocol.
+ * KE_ABANDONED: a task faulted while holding it, so the protected data may be half written. Every
+ * lock, now and later, is refused until a user has taken the mutex with kestrel_mutex_recover(),
+ * put the data in order and called kestrel_mutex_repaired(). */
+#define KESTREL_MUST_CHECK __attribute__((warn_unused_result))
+kstatus_t kestrel_mutex_lock(kmutex_id_t m) KESTREL_MUST_CHECK;
+kstatus_t kestrel_mutex_unlock(kmutex_id_t m);
+/* Lock an abandoned mutex; KE_STATE if it is not abandoned. It stays abandoned, also after an
+ * unlock or another fault, until the holder declares the data repaired. */
+kstatus_t kestrel_mutex_recover(kmutex_id_t m) KESTREL_MUST_CHECK;
+kstatus_t kestrel_mutex_repaired(kmutex_id_t m) KESTREL_MUST_CHECK;
+uint32_t kestrel_mutex_contentions(kmutex_id_t m); /* privileged callers */
 
 #endif
