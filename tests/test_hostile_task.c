@@ -229,6 +229,18 @@ static void random_calls(void)
         }
     }
 }
+/* A call that arrives for a task already parked must not make it runnable or change anything. */
+static void calls_after_death(void)
+{
+    for (uint32_t svc = 0u; svc <= LAST_SVC; svc++) {
+        boot();
+        k_task_fault(ATT, 4u);
+        kernel_t before = g_k;
+        (void)call(svc, SHARED, 1u, 0u, 1000u);
+        CHECK(ATT->state == KS_FAULTED && (g_k.ready_levels & (1u << ATT->level)) == 0u);
+        CHECK(ATT->wake_at == before.tcb[2].wake_at && ATT->next_event == before.tcb[2].next_event);
+    }
+}
 /* The interrupt handler with every shared byte under the attacker's control. */
 static void damaged_adc_queue(void)
 {
@@ -270,6 +282,7 @@ int main(int argc, char **argv)
                  {"wrapping_address", wrapping_address},
                  {"address_edges", address_edges},
                  {"random_calls", random_calls},
+                 {"calls_after_death", calls_after_death},
                  {"damaged_adc_queue", damaged_adc_queue}};
     bool found = false;
     for (uint32_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {

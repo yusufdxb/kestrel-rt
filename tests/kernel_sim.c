@@ -230,7 +230,7 @@ static void do_svc(ktcb_t *t, prog_t *p, char op, uint32_t arg)
         k_reschedule();
         break;
     case 'L':
-        rc = k_mutex_lock(t, p->frame, arg + 1u);
+        rc = k_mutex_lock(t, p->frame, arg + 1u, false);
         break;
     case 'U':
         rc = k_mutex_unlock(t, arg + 1u);

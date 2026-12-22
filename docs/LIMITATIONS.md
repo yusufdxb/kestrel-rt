@@ -31,9 +31,11 @@ board. An unprivileged task, whether hostile or with a wild write into `.app_sha
 6. **Make a critical task overwrite its own stack.** The mailbox control blocks, with a data pointer and a size, lie in
    `.app_shared` (`kernel/ipc/mailbox.h`). A larger size makes control or safety copy past the end of a local variable;
    the kernel is not reached, but the critical task crashes and the controller resets.
-7. **Reset the controller where only the task should be stopped.** Three faults of a noncritical task are not contained:
-   a stack pointer of 0 (the fault handler's own range check wraps), a stack pointer just above the stack with the FPU
-   in use, and a `BKPT` instruction.
+7. **Reset the controller where only the task should be stopped.** Four faults of a noncritical task are not contained:
+   a system call made with too little stack left, which includes an ordinary stack overflow at that point (the call
+   stays pending and then runs without a valid frame); a stack pointer of 0 (the fault handler's own range check
+   wraps); a stack pointer just above the stack with the FPU in use; and a `BKPT` instruction. The recorded overflow
+   case, which overflows in ordinary code, is contained.
 8. **Block mutexes by faulting.** A task that faults while it holds a ceiling mutex never releases it, and every mutex
    with the same ceiling is refused from then on. Only the priority-inversion demo uses mutexes.
 9. **Falsify another task's data.** All tasks share one writable region. For example, a damaged mailbox sequence

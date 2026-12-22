@@ -18,7 +18,8 @@ from unicorn import arm_const as A
 
 EXC_RETURN = 0xFFFFFFFD
 EXC_RETURN_FP = 0xFFFFFFED  # extended frame: the task has used the FPU
-CFSR, HFSR, AIRCR, FPCCR = 0xE000ED28, 0xE000ED2C, 0xE000ED0C, 0xE000EF34
+CFSR, HFSR, AIRCR, FPCCR, SHCSR = 0xE000ED28, 0xE000ED2C, 0xE000ED0C, 0xE000EF34, 0xE000ED24
+SVC_PENDING = 1 << 15  # SHCSR.SVCALLPENDED
 STOP = 0x08000000  # return address for calls made from here
 R = [getattr(A, f"UC_ARM_REG_R{i}") for i in range(13)]
 
@@ -202,6 +203,11 @@ class Firmware:
         self.put(CFSR, cfsr)
         self.put(HFSR, hfsr)
         self.call("kfault_dispatch", frame, EXC_RETURN_FP if fpu else EXC_RETURN, exception, 0)
+        if self.word(SHCSR) & SVC_PENDING:  # the processor takes the call before PendSV
+            self.put(SHCSR, self.word(SHCSR) & ~SVC_PENDING)
+            self.uc.reg_write(A.UC_ARM_REG_MSP, self.sym["__main_stack_top"])
+            self.uc.reg_write(A.UC_ARM_REG_LR, STOP | 5)
+            self.run(self.sym["SVC_Handler"] & ~1, STOP + 4)
 
     def stack_limits(self, tcb):
         cfg = self.field(tcb, "cfg", 4)
@@ -226,6 +232,9 @@ class Firmware:
             if (number, r0) in until or (number, None) in until:
                 return number, r0
             psp = uc.reg_read(A.UC_ARM_REG_PSP) - 32
+            low, high = self.stack_limits(self.current())
+            if not low + 32 <= psp <= high - 32:  # inside the guard or outside: cannot be stacked
+                return "unstackable", psp & 0xFFFFFFFF
             saved = [uc.reg_read(r) for r in R]
             lr = uc.reg_read(A.UC_ARM_REG_LR)
             self.put(psp, *saved[:4], saved[12], lr, pc + 2, 0x01000000)
@@ -362,6 +371,12 @@ def board_cases(path):
     fw, end, _ = inject(16)
     assert end is None and fw.uc.reg_read(A.UC_ARM_REG_PSP) == 0
     sp_zero(fw)
+    for arg in (0, 1):
+        fw, (what, frame), _ = inject(21, arg)
+        assert what == "unstackable"
+        fw.put(SHCSR, fw.word(SHCSR) | SVC_PENDING)
+        fw.fault(4, frame=frame, cfsr=1 << 4)
+        expect_contained(fw, 2)
 
 
 def expect_stopped(fw, fpu=False):
@@ -386,6 +401,18 @@ def sp_zero(fw):
     """SP = 0: the frame cannot be stacked, and the handler is given its address, 0xFFFFFFE0."""
     fw.fault(4, frame=0xFFFFFFE0, cfsr=1 << 4)
     expect_contained(fw, 2)
+
+
+def call_with_bad_stack(fw):
+    """The frame of a system call cannot be stacked: a MemManage fault, with the call left pending."""
+    base = fw.stack_limits(fw.tcb(LOGGER))[0]
+    for frame in (0xFFFFFFE0, base + 16):
+        fw.put(SHCSR, fw.word(SHCSR) | SVC_PENDING)
+        fw.fault(4, frame=frame, cfsr=1 << 4)
+        expect_contained(fw, 2)
+        fw.__init__(fw.path)
+        fw.boot()
+        fw.pendsv()
 
 
 def breakpoint_contained(fw):
@@ -451,28 +478,34 @@ def no_pointers_in_shared_memory(fw):
     assert not found, f"RAM addresses stored at {found}"
 
 
-FAULT_CASES = [sp_zero, breakpoint_contained, real_hard_fault_resets, lazy_save_dropped, fpu_shared_stack,
+FAULT_CASES = [sp_zero, call_with_bad_stack, breakpoint_contained, real_hard_fault_resets, lazy_save_dropped, fpu_shared_stack,
                fpu_above_stack, fpu_registers_survive, no_pointers_in_shared_memory]
 
 
-def faulted_holder_releases(path):
-    """Inversion demo: L faults while holding the ceiling mutex. H must be able to lock it, and be told."""
+def dead_holder_needs_recovery(path):
+    """Inversion demo: L faults while holding the ceiling mutex. H is refused, every time, until it
+    recovers the mutex and declares the data repaired."""
+    LOCK, UNLOCK, RECOVER, REPAIRED, ABANDONED = 10, 11, 12, 13, 0xFFFFFFF9
     fw = Firmware(path)
     fw.boot()
     current = fw.sym["g_k"] + fw.members["kernel_t"]["current"]
     fw.put(current, fw.tcb(2))
-    assert fw.svc(10, 2)[0] == 0
+    assert fw.svc(LOCK, 2)[0] == 0
     fw.uc.reg_write(A.UC_ARM_REG_PSP, fw.stack_limits(fw.tcb(2))[1])
     fw.fault(6)
     fw.put(current, fw.tcb(0))
-    assert fw.svc(10, 2)[0] == 1, "the mutex of the dead task is not available"
+    steps = [(LOCK, ABANDONED), (LOCK, ABANDONED), (RECOVER, 0), (UNLOCK, 0), (LOCK, ABANDONED),
+             (RECOVER, 0), (REPAIRED, 0), (UNLOCK, 0), (LOCK, 0)]
+    for i, (call, expected) in enumerate(steps):
+        got = fw.svc(call, 2)[0]
+        assert got == expected, f"step {i}: system call {call} returned {got:#x}, not {expected:#x}"
 
 
 def run_cases(path):
     """Each case on its own image; returns the names of those that fail."""
     failed = []
     if "l_task" in Firmware(path).sym:
-        cases = [(faulted_holder_releases, path)]
+        cases = [(dead_holder_needs_recovery, path)]
     else:
         cases = [(c, None) for c in FAULT_CASES]
     for case, arg in cases:
@@ -533,7 +566,7 @@ def main():
     if run_cases(a.elf):
         return 1
     board_cases(a.elf)
-    print("fault campaign cases 13 to 18 behave as the campaign expects")
+    print("fault campaign cases 13 to 18 and 21 behave as the campaign expects")
     return 0
 
 

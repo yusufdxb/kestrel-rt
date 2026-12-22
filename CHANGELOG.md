@@ -4,9 +4,9 @@
 **The firmware images change and have not run on a board.** All published measurements belong to phase2-go-v1.0.
 - Kernel hardening against hostile tasks (docs/HARDENING.md): kernel-owned mutexes (`kestrel_mutex_create()`, ids instead
   of objects), overflow-free address check, stack pointer check at context switches, ADC ring without shared pointers.
-- Faults with SP = 0, an FPU frame above the stack, or `BKPT` are contained; a faulted task's mutexes are released
-  (`KOK_ABANDONED`); mailbox descriptors are constant.
-- 13 new fault-campaign cases; recorded campaign results are no longer overwritten; a Zephyr overlay for `-O2`.
+- Faults with SP = 0, an FPU frame above the stack, `BKPT`, or a system call on a bad stack are contained; mutexes of a
+  faulted task need an explicit recovery (`kestrel_mutex_recover()`, `_repaired()`); mailbox descriptors are constant.
+- 15 new fault-campaign cases; recorded campaign results are no longer overwritten; a Zephyr overlay for `-O2`.
 - Conditional response-time analysis (`tools/rta/`, no WCET) with source-checked task models, and a host simulation of the real scheduler.
 - Found: one empty timer interrupt per 5 ms supervisor period. The default kernel is unchanged; an experimental fix
   (`KESTREL_EXP_SINGLE_ALARM`) is off by default and has not run on hardware.
