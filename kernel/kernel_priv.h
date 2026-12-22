@@ -20,6 +20,7 @@ typedef struct {
     uint32_t span;
 } kpsp_window_t;
 #define KSWITCH_FRAME_MAX 104u /* R4-R11, CONTROL, EXC_RETURN, S16-S31 */
+#define KFP_FRAME_EXTRA   72u  /* S0-S15, FPSCR, padding in an extended hardware frame */
 
 typedef enum {
     KS_UNUSED = 0,
@@ -41,7 +42,8 @@ typedef struct {
     uint8_t users; /* bit p set: the task with priority p may use it; 0 = slot free */
     uint8_t protocol;
     uint8_t ceiling;
-    uint8_t owner; /* task id + 1; 0 = not held */
+    uint8_t owner;     /* task id + 1; 0 = not held */
+    uint8_t abandoned; /* released because its holder faulted; cleared by the next lock */
     uint32_t contentions;
 } kmtx_t;
 
@@ -170,6 +172,7 @@ void kmpu_set_enabled(bool on); /* experiments only */
 /* mutexes (kernel/ipc/mutex.c), called with the id a task passed */
 int32_t k_mutex_lock(ktcb_t *t, uint32_t *frame, kmutex_id_t id);
 int32_t k_mutex_unlock(ktcb_t *t, kmutex_id_t id);
+void k_mutex_abandon(ktcb_t *t); /* t faulted: release what it holds */
 
 /* pointer validation for system calls from unprivileged tasks */
 bool k_user_ptr_ok(const ktcb_t *caller, const void *p, uint32_t size);

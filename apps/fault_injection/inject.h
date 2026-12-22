@@ -21,8 +21,13 @@ enum inject_kind {
     /* misuse of kernel services; an accepted hostile call asserts, a refused one leaves a trace
        mark */
     INJ_HOSTILE_CALLS = 13, /* forged mutexes, bad mutex ids, addresses outside the task's memory */
-    INJ_ADC_DAMAGE = 14,    /* overwrite the ring that the ADC interrupt writes to (arg = seed) */
+    INJ_ADC_DAMAGE = 14,    /* overwrite the ADC ring (arg = seed), then require new samples */
     INJ_STACK_POINTER = 15, /* move SP into shared memory and wait for a context switch */
+    INJ_SP_ZERO = 16,       /* SP = 0: the next exception cannot stack its frame */
+    INJ_SP_SHARED_FPU = 17, /* as 15, with the FPU in use */
+    INJ_SP_TOP_FPU = 18,    /* FPU in use, SP 72 bytes above the task's own stack */
+    INJ_BREAKPOINT = 19,    /* BKPT without a debugger */
+    INJ_FPU_INTEGRITY = 20, /* S0-S31 must survive 50 ms of preemption by tasks that use the FPU */
 };
 
 typedef struct {

@@ -59,6 +59,52 @@ static void damage_adc_ring(uint32_t seed)
         x ^= x << 5;
         ring[i] = x;
     }
+    /* Sampling must recover: the sensor task has to see four further samples within 20 ms. */
+    uint32_t last = adc_last_seq(), seen = 0u;
+    uint64_t end = kestrel_now() + 20u * 48000u;
+    while (seen < 4u) {
+        KESTREL_ASSERT(kestrel_now() < end);
+        uint32_t now = adc_last_seq();
+        if (now != last) {
+            seen++;
+            last = now;
+        }
+    }
+}
+
+/* Never returns: spins with SP = sp, with or without a live FPU context. */
+static void spin_with_sp(uint32_t sp, bool fpu)
+{
+    if (fpu) {
+        __asm volatile("vmov.f32 s0, #1.0\n mov sp, %0\n1: b 1b" ::"r"(sp));
+    }
+    __asm volatile("mov sp, %0\n1: b 1b" ::"r"(sp));
+}
+
+/* Fill S0-S31, let other tasks run for `ms`, and compare. Returns the number of changed registers.
+ */
+static uint32_t fpu_integrity(uint32_t ms)
+{
+    uint32_t in[32], out[32];
+    for (uint32_t i = 0; i < 32u; i++) {
+        in[i] = 0x3F800000u + (i << 8); /* ordinary numbers slightly above 1.0 */
+        out[i] = 0u;
+    }
+    uint32_t end = kestrel_time32() + ms * 48000u;
+    const volatile uint32_t *timer = (const volatile uint32_t *)0x40078048u;
+    __asm volatile("vldmia %0, {s0-s31}\n"
+                   "1: ldr r3, [%2]\n subs r3, r3, %3\n bmi 1b\n"
+                   "vstmia %1, {s0-s31}" ::"r"(in),
+                   "r"(out), "r"(timer), "r"(end)
+                   : "r3", "cc", "memory", "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8",
+                     "s9", "s10", "s11", "s12", "s13", "s14", "s15", "s16", "s17", "s18", "s19",
+                     "s20", "s21", "s22", "s23", "s24", "s25", "s26", "s27", "s28", "s29", "s30",
+                     "s31");
+    uint32_t bad = 0u;
+    for (uint32_t i = 0; i < 32u; i++) {
+        bad += in[i] != out[i] ? 1u : 0u;
+    }
+    return bad;
 }
 
 uint8_t inject_check(uint8_t task_id)
@@ -124,11 +170,28 @@ uint8_t inject_check(uint8_t task_id)
         damage_adc_ring(arg);
         kestrel_trace((uint16_t)(0xE000u | kind));
         break;
-    case INJ_STACK_POINTER: {
+    case INJ_STACK_POINTER:
+    case INJ_SP_SHARED_FPU: {
         KESTREL_SHARED static uint64_t area[64];
-        __asm volatile("mov sp, %0\n1: b 1b" ::"r"(&area[64])); /* the next switch must stop us */
+        spin_with_sp((uint32_t)(uintptr_t)&area[64], kind == INJ_SP_SHARED_FPU);
         break;
     }
+    case INJ_SP_ZERO:
+        spin_with_sp(0u, false);
+        break;
+    case INJ_SP_TOP_FPU: {
+        uint32_t here;
+        __asm volatile("mov %0, sp" : "=r"(here));
+        spin_with_sp((here | 1023u) + 1u + 72u, true); /* health and logger have 1 KB stacks */
+        break;
+    }
+    case INJ_BREAKPOINT:
+        __asm volatile("bkpt #0");
+        break;
+    case INJ_FPU_INTEGRITY:
+        KESTREL_ASSERT(fpu_integrity(50u) == 0u);
+        kestrel_trace((uint16_t)(0xE000u | kind));
+        break;
     case INJ_RETURN:
         return INJ_RETURN;
     default:

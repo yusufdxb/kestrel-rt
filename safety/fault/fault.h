@@ -16,6 +16,7 @@ enum kfault_kind {
     KFAULT_WDT_NMI = 9,
     KFAULT_STACK_CANARY = 11,
     KFAULT_KERNEL = 12,
+    KFAULT_BREAKPOINT = 14,    /* BKPT instruction in a task */
     KFAULT_STACK_POINTER = 13, /* PSP outside the task stack at a context switch: detail = PSP */
 };
 

@@ -111,3 +111,8 @@ volatile uint32_t *adc_shared_ring(uint32_t *words)
     *words = sizeof(s_ring) / sizeof(uint32_t);
     return (volatile uint32_t *)&s_ring;
 }
+
+uint32_t adc_last_seq(void)
+{
+    return *(volatile uint32_t *)&s_last_seq;
+}

@@ -39,6 +39,14 @@ kmutex_id_t kestrel_mutex_create(uint32_t protocol, uint32_t users)
     return 0u;
 }
 
+/* Result of a successful lock; reports a dead holder once. */
+static int32_t taken(kmtx_t *m)
+{
+    int32_t r = (m->abandoned != 0u) ? KOK_ABANDONED : KOK;
+    m->abandoned = 0u;
+    return r;
+}
+
 static kmtx_t *lookup(kmutex_id_t id)
 {
     if (id == 0u || id > KESTREL_MAX_MUTEXES || g_k.mtx[id - 1u].users == 0u) {
@@ -72,7 +80,7 @@ int32_t k_mutex_lock(ktcb_t *t, uint32_t *frame, kmutex_id_t id)
         }
         if (m->owner != 0u || (g_k.level_owner[lvl] != 0 && g_k.level_owner[lvl] != t)) {
             m->contentions++;
-            return KE_BUSY; /* only if a holder blocked or faulted while holding */
+            return KE_BUSY; /* only if a holder blocked while holding */
         }
         m->owner = (uint8_t)(t->id + 1u);
         t->ceil_held[t->ceil_depth] = (uint8_t)id;
@@ -81,12 +89,12 @@ int32_t k_mutex_lock(ktcb_t *t, uint32_t *frame, kmutex_id_t id)
             k_set_level(t, lvl);
         }
         trace_emit_locked(TE_MUTEX, t->id, 1u);
-        return KOK;
+        return taken(m);
     }
     if (m->owner == 0u) {
         m->owner = (uint8_t)(t->id + 1u);
         trace_emit_locked(TE_MUTEX, t->id, 1u);
-        return KOK;
+        return taken(m);
     }
     m->contentions++;
     trace_emit_locked(TE_MUTEX, t->id, 3u);
@@ -95,6 +103,21 @@ int32_t k_mutex_lock(ktcb_t *t, uint32_t *frame, kmutex_id_t id)
     k_block(t, KW_MUTEX);
     k_reschedule();
     return KOK; /* delivered again by k_wake at handoff */
+}
+
+/* Free the mutex, or give it to the highest-priority waiter (only a plain mutex has waiters). */
+static void hand_over(kmtx_t *m)
+{
+    m->owner = 0u;
+    for (int32_t lvl = (int32_t)KNUM_LEVELS - 1; m->protocol == KMUTEX_PLAIN && lvl >= 0; lvl--) {
+        ktcb_t *w = g_k.level_owner[lvl];
+        if (w != 0 && w->state == KS_BLOCKED && w->wait == KW_MUTEX && w->wait_obj == m) {
+            m->owner = (uint8_t)(w->id + 1u);
+            k_wake(w, (uint32_t)taken(m));
+            k_reschedule();
+            return;
+        }
+    }
 }
 
 int32_t k_mutex_unlock(ktcb_t *t, kmutex_id_t id)
@@ -121,16 +144,23 @@ int32_t k_mutex_unlock(ktcb_t *t, kmutex_id_t id)
         return KOK;
     }
     trace_emit_locked(TE_MUTEX, t->id, 2u);
-    /* PLAIN: hand over to the highest-priority waiter, if any. */
-    for (int32_t lvl = (int32_t)KNUM_LEVELS - 1; lvl >= 0; lvl--) {
-        ktcb_t *w = g_k.level_owner[lvl];
-        if (w != 0 && w->state == KS_BLOCKED && w->wait == KW_MUTEX && w->wait_obj == m) {
-            m->owner = (uint8_t)(w->id + 1u);
-            k_wake(w, (uint32_t)KOK);
-            k_reschedule();
-            return KOK;
+    hand_over(m);
+    return KOK;
+}
+
+/* The task faulted and will not run again. Its mutexes are released, or handed over, so that nobody
+ * waits for it for ever; the next holder is told that the protected data may be half written. */
+void k_mutex_abandon(ktcb_t *t)
+{
+    for (uint32_t i = 0; i < KESTREL_MAX_MUTEXES; i++) {
+        kmtx_t *m = &g_k.mtx[i];
+        if (m->owner == t->id + 1u) {
+            m->abandoned = 1u;
+            hand_over(m);
         }
     }
-    m->owner = 0u;
-    return KOK;
+    t->ceil_depth = 0u;
+    if (t->level != t->base_level) {
+        k_set_level(t, t->base_level);
+    }
 }

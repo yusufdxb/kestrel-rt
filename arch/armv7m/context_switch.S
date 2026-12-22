@@ -40,6 +40,9 @@ PendSV_Handler:
     mrs     r0, psp
     ldr     r1, =k_psp_window
     ldrd    r1, r2, [r1]
+    tst     lr, #0x10              /* FP frame: 72 more bytes above PSP, saved lazily later */
+    it      eq
+    subeq   r2, #72                /* KFP_FRAME_EXTRA */
     subs    r1, r0, r1             /* PSP - lo, unsigned, so a PSP below lo is far above span */
     cmp     r1, r2
     bhi     2f

@@ -38,12 +38,8 @@ typedef struct {
 KESTREL_SHARED static app_shared_t g_app = {.units = {20u, 10u, 10u, 0u, 50u, 20u}};
 KESTREL_SHARED static ctrl_state_t g_ctrl_state;
 KESTREL_SHARED static sensor_msg_t g_sensor_state;
-KESTREL_SHARED static sensor_msg_t mb_sensor_data;
-KESTREL_SHARED static kmailbox_t mb_sensor = {0, sizeof(sensor_msg_t),
-                                              (volatile uint8_t *)&mb_sensor_data, 0, 0};
-KESTREL_SHARED static ctrl_state_t mb_ctrl_data;
-KESTREL_SHARED static kmailbox_t mb_ctrl = {0, sizeof(ctrl_state_t),
-                                            (volatile uint8_t *)&mb_ctrl_data, 0, 0};
+KMAILBOX_DEFINE_IN(KESTREL_SHARED, mb_sensor, sensor_msg_t);
+KMAILBOX_DEFINE_IN(KESTREL_SHARED, mb_ctrl, ctrl_state_t);
 
 KESTREL_STACK(stk_control, 1024);
 KESTREL_STACK(stk_safety, 1024);
@@ -244,9 +240,15 @@ void kestrel_app_command(uint8_t cmd, const uint8_t *p, uint16_t len)
     } else if (cmd == 0x21u) { /* APP_STATS */
         uint8_t out[40];
         uint32_t o = 0u;
-        const uint32_t v[] = {g_app.violations, g_app.stale_sensor,     g_app.stale_control,
-                              g_app.mb_busy,    g_app.health_runs,      g_app.logger_loops,
-                              g_app.adc_gaps,   mb_sensor.read_retries, mb_ctrl.read_retries,
+        const uint32_t v[] = {g_app.violations,
+                              g_app.stale_sensor,
+                              g_app.stale_control,
+                              g_app.mb_busy,
+                              g_app.health_runs,
+                              g_app.logger_loops,
+                              g_app.adc_gaps,
+                              mb_sensor.state->read_retries,
+                              mb_ctrl.state->read_retries,
                               adc_isr_count()};
         for (uint32_t i = 0; i < 10u; i++) {
             kput32(&out[o], v[i]);
