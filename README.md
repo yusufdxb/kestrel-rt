@@ -30,6 +30,14 @@ One physical board; FreeRTOS has the lower start latency. More in [docs/RESULTS.
 
 ## Quick start
 
+Without a board (needs only a C compiler and make; host tests of the kernel under sanitizers):
+
+```bash
+make host-test
+```
+
+With a UNO R4 WiFi on USB:
+
 ```bash
 make APP=benchmark                      # build the benchmark image
 make flash APP=benchmark                # flash through the board's own bootloader
@@ -37,7 +45,7 @@ python3 host/experiment.py run --secs 30   # per-task latency and CPU share -> r
 scripts/demo.sh                         # 1 to 2 minute live demo on the board
 ```
 
-Requires the Arm GNU toolchain, Python 3 (packages in docs/DEVELOPMENT.md) and a UNO R4 WiFi on USB. Full build, soak, fault campaign and second-processor steps are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md); the demo is described in [docs/DEMO.md](docs/DEMO.md).
+The board steps also need the Arm GNU toolchain and Python 3 (packages in docs/DEVELOPMENT.md). Full build, soak, fault campaign and second-processor steps are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md); the demo is described in [docs/DEMO.md](docs/DEMO.md).
 
 ## Architecture
 

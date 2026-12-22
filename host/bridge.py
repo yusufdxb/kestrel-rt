@@ -2,7 +2,7 @@
 """ESP32-S3 bridge health: the UNO R4 WiFi's USB bridge occasionally stops delivering CDC data
 (observed after host read stalls and around RA4 resets). Recovery used by the test drivers:
 one hub-port disable/enable, only while the RA4M1 runs the application (never while it sits in
-the bootloader, see ~/.claude memory reference_uno_r4_native_usb). Every recovery is logged."""
+the bootloader). Every recovery is logged."""
 import glob
 import os
 import subprocess
