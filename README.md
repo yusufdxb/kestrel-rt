@@ -75,7 +75,7 @@ This part is theory, not measurement. A response-time analysis of the task sets 
 - One physical UNO R4 WiFi; no external instrument has checked the times yet ([protocol](docs/EXTERNAL_TIMING_VALIDATION.md)).
 - Not certified (RTOS, MISRA, SIL) and not formally verified.
 - The ESP32-S3 keeps physical RESET, boot-mode and debug control over the RA4M1, so the split is fault isolation, not a security boundary.
-- The memory protection of the published images has known gaps, found in review after the board runs and not covered by the 17 fault cases ([details](docs/LIMITATIONS.md#memory-protection-gaps)). The kernel in this tree closes them, tested in software only ([hardening](docs/HARDENING.md)).
+- The memory protection of the published images has known gaps, found in review after the board runs and not covered by the 17 fault cases ([details](docs/LIMITATIONS.md#memory-protection-gaps)). The kernel in this tree closes most of them, tested in software only ([hardening](docs/HARDENING.md)).
 - A hung critical task is caught by a watchdog reset after about 0.35 s, and no safe output state is defined.
 - Everything known to be weak is in [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
 

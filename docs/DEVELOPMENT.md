@@ -40,7 +40,7 @@ make APP=benchmark                                   # build/benchmark/kestrel.{
 make flash APP=benchmark                             # scripts/flash.sh: SWD-assisted bootloader entry + bossac
 python3 host/experiment.py run --secs 30             # per-task latency, histograms, CPU share -> results/run.json
 python3 host/soak.py soak --hours 2.9                # long soak
-python3 host/fault_campaign.py                       # 25-case fault campaign (benchmark image); 17 recorded
+python3 host/fault_campaign.py --out new_faults.json  # 30-case fault campaign (benchmark image); 17 recorded
 make host-test                                       # host tests: ASan/UBSan/TSan, frame + protocol fuzzing
 scripts/lint.sh                                      # cppcheck + clang-format gate
 scripts/fetch_baselines.sh && make -f baselines/baseline.mk BASE=freertos   # FreeRTOS baseline

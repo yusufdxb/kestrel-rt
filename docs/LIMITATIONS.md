@@ -8,7 +8,7 @@
 - Single core; the IPC primitives rely on it (the priority-ceiling mutex in particular).
 
 ## Memory protection gaps
-**In the published images.** The kernel on this branch closes all five, tested in software only
+**In the published images.** The kernel on this branch closes 1 to 8, tested in software only; 9 remains
 ([HARDENING](HARDENING.md)). Found by source review after the board runs; the 17 recorded fault cases do not cover
 them: those test direct access to protected memory, not misuse of kernel services. None has been exercised on the
 board. An unprivileged task, whether hostile or with a wild write into `.app_shared`, can:
@@ -28,6 +28,16 @@ board. An unprivileged task, whether hostile or with a wild write into `.app_sha
 5. **Gain kernel privilege with the help of a second task.** The context switch does not check the task's stack
    pointer. If a task moves it into `.app_shared`, its saved context, including the privilege bit, is stored where
    another task can change it. Demonstrated on the release image in an emulator.
+6. **Make a critical task overwrite its own stack.** The mailbox control blocks, with a data pointer and a size, lie in
+   `.app_shared` (`kernel/ipc/mailbox.h`). A larger size makes control or safety copy past the end of a local variable;
+   the kernel is not reached, but the critical task crashes and the controller resets.
+7. **Reset the controller where only the task should be stopped.** Three faults of a noncritical task are not contained:
+   a stack pointer of 0 (the fault handler's own range check wraps), a stack pointer just above the stack with the FPU
+   in use, and a `BKPT` instruction.
+8. **Block mutexes by faulting.** A task that faults while it holds a ceiling mutex never releases it, and every mutex
+   with the same ceiling is refused from then on. Only the priority-inversion demo uses mutexes.
+9. **Falsify another task's data.** All tasks share one writable region. For example, a damaged mailbox sequence
+   number keeps control from voting, and the watchdog resets the controller.
 
 What still holds: direct reads and writes of kernel memory by a task are blocked by the MPU (17 of 17 fault cases).
 

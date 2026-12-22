@@ -79,3 +79,4 @@ jobs:
           python3 -m venv emu && emu/bin/pip install -q unicorn==2.1.4 pyelftools==0.33
           emu/bin/python tests/emulate_switch.py build/benchmark/kestrel.elf
           emu/bin/python tests/emulate_switch.py build/phase2/kestrel.elf
+          emu/bin/python tests/emulate_switch.py build/inversion/kestrel.elf

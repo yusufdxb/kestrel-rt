@@ -12,16 +12,27 @@ import struct
 import sys
 
 from elftools.elf.elffile import ELFFile
-from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE, UC_MODE_MCLASS, UC_MODE_THUMB, Uc
+from unicorn import (UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE, UC_MODE_MCLASS,
+                     UC_MODE_THUMB, Uc, UcError)
 from unicorn import arm_const as A
 
 EXC_RETURN = 0xFFFFFFFD
+EXC_RETURN_FP = 0xFFFFFFED  # extended frame: the task has used the FPU
+CFSR, HFSR, AIRCR, FPCCR = 0xE000ED28, 0xE000ED2C, 0xE000ED0C, 0xE000EF34
 STOP = 0x08000000  # return address for calls made from here
 R = [getattr(A, f"UC_ARM_REG_R{i}") for i in range(13)]
 
 
+S = [getattr(A, f"UC_ARM_REG_S{i}") for i in range(32)]
+
+
+class Reset(Exception):
+    """The firmware requested a system reset, or a handler faulted, which ends in one."""
+
+
 class Firmware:
     def __init__(self, path):
+        self.path = path
         self.elf = ELFFile(open(path, "rb"))
         self.sym = {s.name: s["st_value"] for s in self.elf.get_section_by_name(".symtab").iter_symbols()}
         self.uc = uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
@@ -40,6 +51,10 @@ class Firmware:
         # DWT cycle counter: advances whenever it is read, so that busy waits end
         uc.hook_add(UC_HOOK_MEM_READ, lambda *_: self.put(0xE0001004, self.word(0xE0001004) + 100),
                     begin=0xE0001004, end=0xE0001007)
+        uc.hook_add(UC_HOOK_MEM_WRITE, self._reset_request, begin=AIRCR, end=AIRCR + 3)
+        uc.reg_write(A.UC_ARM_REG_C1_C0_2, 0xF << 20)  # FPU access, as startup.c grants it
+        uc.reg_write(A.UC_ARM_REG_FPEXC, 1 << 30)
+        self.reset = False
         self.stop_at = set()
         h = self.sym["PendSV_Handler"] & ~1
         code = bytes(uc.mem_read(h, 200))
@@ -48,6 +63,10 @@ class Firmware:
         self.control_write = h + code.index(bytes.fromhex("83f31488"))  # msr control, r3
         uc.reg_write(A.UC_ARM_REG_MSP, self.sym["__main_stack_top"])
         self.members = self._members()
+
+    def _reset_request(self, uc, *_):
+        self.reset = True
+        uc.emu_stop()
 
     def _step(self, uc, addr, size, _):
         if addr in self.stop_at:
@@ -92,7 +111,12 @@ class Firmware:
     def run(self, start, *stops):
         self.stop_at = set(stops)
         self.writes, self.count = [], 0
-        self.uc.emu_start(start | 1, 0xFFFFFFFF, count=2_000_000)
+        try:
+            self.uc.emu_start(start | 1, 0xFFFFFFFF, count=2_000_000)
+        except UcError as e:
+            raise Reset(f"fault in kernel code at {self.uc.reg_read(A.UC_ARM_REG_PC):#x}: {e}") from e
+        if self.reset:
+            raise Reset("reset requested")
         pc = self.uc.reg_read(A.UC_ARM_REG_PC)
         if pc not in self.stop_at:
             raise SystemExit(f"ran away: stopped at {pc:#x}")
@@ -132,22 +156,31 @@ class Firmware:
         self.run(self.sym["kestrel_main"] & ~1, end)
         self.uc.reg_write(A.UC_ARM_REG_LR, 0)
 
-    def pendsv(self):
-        """Exception entry as the hardware does it, the handler, and exception return."""
+    def pendsv(self, fpu=False, chained=False):
+        """Exception entry as the hardware does it, the handler, and exception return.
+        chained: entered directly from a fault handler, so there is no new frame."""
         uc = self.uc
-        psp = uc.reg_read(A.UC_ARM_REG_PSP) - 32
-        regs = [uc.reg_read(R[i]) for i in (0, 1, 2, 3, 12)]
-        self.put(psp, *regs, uc.reg_read(A.UC_ARM_REG_LR), uc.reg_read(A.UC_ARM_REG_PC) & ~1, 0x01000000)
-        uc.reg_write(A.UC_ARM_REG_PSP, psp)
+        if not chained:
+            psp = uc.reg_read(A.UC_ARM_REG_PSP) - (104 if fpu else 32)
+            regs = [uc.reg_read(R[i]) for i in (0, 1, 2, 3, 12)]
+            self.put(psp, *regs, uc.reg_read(A.UC_ARM_REG_LR), uc.reg_read(A.UC_ARM_REG_PC) & ~1, 0x01000000)
+            uc.reg_write(A.UC_ARM_REG_PSP, psp)
+            if fpu:
+                # Lazy stacking: space is reserved now, S0-S15 are written when a handler first uses the
+                # FPU, which is the VSTM in PendSV. Done here at once, if the task's stack has the room.
+                self.put(FPCCR, self.word(FPCCR) | 1)
+                if psp + 104 <= self.stack_limits(self.current())[1]:
+                    self.put(psp + 32, *(uc.reg_read(x) for x in S[:16]))
         uc.reg_write(A.UC_ARM_REG_CONTROL, 0)  # handlers run on the main stack
         uc.reg_write(A.UC_ARM_REG_MSP, self.sym["__main_stack_top"])
-        uc.reg_write(A.UC_ARM_REG_LR, EXC_RETURN)
+        uc.reg_write(A.UC_ARM_REG_LR, EXC_RETURN_FP if fpu else EXC_RETURN)
         h = self.sym["PendSV_Handler"] & ~1
         size = 200
         code = uc.mem_read(h, size)
         ret = h + next(i for i in range(0, size, 2) if code[i:i + 2] == b"\x10\x47")  # bx r2
         self.run(h, ret)
-        if uc.reg_read(R[2]) != EXC_RETURN:
+        back = uc.reg_read(R[2])
+        if back not in (EXC_RETURN, EXC_RETURN_FP):
             raise SystemExit("bad EXC_RETURN restored")
         psp = uc.reg_read(A.UC_ARM_REG_PSP)
         frame = struct.unpack("<8I", uc.mem_read(psp, 32))
@@ -155,12 +188,28 @@ class Firmware:
             uc.reg_write(R[i], v)
         uc.reg_write(A.UC_ARM_REG_LR, frame[5])
         uc.reg_write(A.UC_ARM_REG_PC, frame[6] | 1)
-        uc.reg_write(A.UC_ARM_REG_PSP, psp + 32)
+        if back == EXC_RETURN_FP:
+            for reg, v in zip(S[:16], struct.unpack("<16I", uc.mem_read(psp + 32, 64))):
+                uc.reg_write(reg, v)
+        uc.reg_write(A.UC_ARM_REG_PSP, psp + (104 if back == EXC_RETURN_FP else 32))
         return self.control
 
+    def fault(self, exception, frame=None, cfsr=0, hfsr=0, fpu=False):
+        """A fault in the running task, then the context switch that its handler requests."""
+        if frame is None:
+            frame = self.uc.reg_read(A.UC_ARM_REG_PSP) - 32
+            self.put(frame, *([0] * 8))
+        self.put(CFSR, cfsr)
+        self.put(HFSR, hfsr)
+        self.call("kfault_dispatch", frame, EXC_RETURN_FP if fpu else EXC_RETURN, exception, 0)
 
-    def run_task(self, *until):
-        """Execute task code, performing each system call, until one of `until` (number, r0) is made
+    def stack_limits(self, tcb):
+        cfg = self.field(tcb, "cfg", 4)
+        base = self.word(cfg + 24)
+        return base, base + self.word(cfg + 28)
+
+    def run_task(self, *until, on_time=None):
+        """on_time is called whenever the task asks for the time. Execute task code, performing each system call, until one of `until` (number, r0) is made
         or the task spins in a branch to itself. Returns that call, or None for the spin."""
         uc = self.uc
         text = self.elf.get_section_by_name(".text")
@@ -185,6 +234,8 @@ class Firmware:
             uc.reg_write(A.UC_ARM_REG_MSP, self.sym["__main_stack_top"])
             uc.reg_write(A.UC_ARM_REG_LR, STOP | 5)  # bit 2: the frame is on the PSP
             self.run(self.sym["SVC_Handler"] & ~1, STOP + 4)
+            if number == 4 and on_time:
+                on_time()
             for r, v in zip(R, saved):
                 uc.reg_write(r, v)
             for i in range(4):
@@ -280,27 +331,158 @@ def psp_edges(path):
 
 def board_cases(path):
     """The hostile cases of host/fault_campaign.py, as the logger will run them on the board."""
-    def inject(kind, arg=0):
+    def inject(kind, arg=0, sampling=False):
         fw = fresh(path)
         fw.put(fw.sym["g_inject"], kind | LOGGER << 8 | arg << 16)
-        return fw, fw.run_task((SVC_TRACE, 0xE000 | kind), (SVC_ASSERT, None))
-    fw, end = inject(13)
+        writes = []
+
+        def half_a_millisecond():  # one ADC interrupt, then the sensor task reads the queue
+            fw.put(0x40078048, fw.word(0x40078048) + 24_000)
+            fw.call("scan_end_isr")
+            writes.extend(a for a, _ in fw.writes)
+            fw.call("adc_take_latest", fw.sym["__main_stack_bottom"] + 64)
+        end = fw.run_task((SVC_TRACE, 0xE000 | kind), (SVC_ASSERT, None),
+                          on_time=half_a_millisecond if sampling else None)
+        return fw, end, writes
+    _, end, _ = inject(13)
     assert end == (SVC_TRACE, 0xE00D), f"a hostile call was accepted: {end}"
     clean = fresh(path)
     clean.call("scan_end_isr")
     normal = {a for a, _ in clean.writes}  # its counters, its index, the slot, the main stack
     for seed in range(1, 40):
-        fw, end = inject(14, seed)
-        assert end == (SVC_TRACE, 0xE00E)
-        fw.call("scan_end_isr")
+        fw, end, writes = inject(14, seed, sampling=True)
+        assert end == (SVC_TRACE, 0xE00E), f"seed {seed}: sampling did not recover"
         shared = range(fw.sym["__app_shared_start"], fw.sym["__app_shared_end"])
-        outside = [hex(a) for a, _ in fw.writes if a not in normal and a not in shared]
+        outside = [hex(a) for a in writes if a not in normal and a not in shared]
         assert not outside, f"the interrupt wrote to {outside}"
-    fw, end = inject(15)
-    assert end is None
+    for kind, fpu in ((15, False), (17, True), (18, True)):
+        fw, end, _ = inject(kind)
+        assert end is None
+        expect_stopped(fw, fpu)
+    fw, end, _ = inject(16)
+    assert end is None and fw.uc.reg_read(A.UC_ARM_REG_PSP) == 0
+    sp_zero(fw)
+
+
+def expect_stopped(fw, fpu=False):
+    """The next context switch parks the logger and the system goes on."""
     block_logger(fw)
+    fw.pendsv(fpu)
+    assert fw.field(fw.tcb(LOGGER), "state") == 3, "the task was not stopped"
+    assert fw.current() == fw.tcb(IDLE)
+    assert fw.word(FPCCR) & 1 == 0, "a lazy save to the bad stack is still pending"
     fw.pendsv()
-    assert fw.field(fw.tcb(LOGGER), "state") == 3
+
+
+def expect_contained(fw, kind, fpu=False):
+    """After a fault: the logger is parked with a crash record of this kind, and the system goes on."""
+    fw.pendsv(fpu, chained=True)
+    assert fw.field(fw.tcb(LOGGER), "state") == 3 and fw.current() == fw.tcb(IDLE)
+    assert fw.word(fw.sym["s_pending"] + 8) & 0xFFFF == kind, "wrong fault kind recorded"
+    fw.pendsv()
+
+
+def sp_zero(fw):
+    """SP = 0: the frame cannot be stacked, and the handler is given its address, 0xFFFFFFE0."""
+    fw.fault(4, frame=0xFFFFFFE0, cfsr=1 << 4)
+    expect_contained(fw, 2)
+
+
+def breakpoint_contained(fw):
+    fw.fault(3, hfsr=1 << 31)
+    expect_contained(fw, 14)
+
+
+def real_hard_fault_resets(fw):
+    try:
+        fw.fault(3, hfsr=1 << 31 | 1 << 30)
+    except Reset:
+        return
+    raise AssertionError("a genuine HardFault must reset")
+
+
+def lazy_save_dropped(fw):
+    """A task with a live FPU context faults: its pending register save must not happen later."""
+    fw.put(FPCCR, 0xC0000001)
+    fw.fault(6, fpu=True)
+    assert fw.word(FPCCR) & 1 == 0, "lazy save still pending after the fault"
+    expect_contained(fw, 4, fpu=True)
+
+
+def fpu_shared_stack(fw):
+    fw.uc.reg_write(A.UC_ARM_REG_PSP, fw.sym["__app_shared_start"] + 0x200)
+    expect_stopped(fw, fpu=True)
+
+
+def fpu_above_stack(fw):
+    """SP so far above the stack that only the lazily saved part of the frame lies outside."""
+    top = fw.stack_limits(fw.tcb(LOGGER))[1]
+    for above in (4, 40, 72):
+        fw.uc.reg_write(A.UC_ARM_REG_PSP, top + above)
+        expect_stopped(fw, fpu=True)
+        fw.__init__(fw.path)
+        fw.boot()
+        fw.pendsv()
+
+
+def fpu_registers_survive(fw):
+    """logger (FPU) -> idle, which changes every FPU register -> logger."""
+    values = [0x3F800000 + (i << 8) for i in range(32)]
+    top = fw.stack_limits(fw.tcb(LOGGER))[1]
+    for sp in (top, top - 8, top - 256):  # the first is the limit for an extended frame
+        for reg, v in zip(S, values):
+            fw.uc.reg_write(reg, v)
+        fw.uc.reg_write(A.UC_ARM_REG_PSP, sp)
+        block_logger(fw)
+        fw.pendsv(fpu=True)
+        assert fw.current() == fw.tcb(IDLE) and fw.field(fw.tcb(LOGGER), "state") != 3
+        for reg in S:
+            fw.uc.reg_write(reg, 0xDEADBEEF)
+        ready_logger(fw)
+        fw.pendsv()
+        assert fw.current() == fw.tcb(LOGGER) and fw.uc.reg_read(A.UC_ARM_REG_PSP) == sp
+        assert [fw.uc.reg_read(x) for x in S] == values
+
+
+def no_pointers_in_shared_memory(fw):
+    """Nothing in the shared region tells other code where to read or write."""
+    lo, hi = fw.sym["__app_shared_start"], fw.sym["__app_shared_used_end"]
+    found = [hex(a) for a in range(lo, hi, 4) if 0x20000000 <= fw.word(a) < 0x20008000]
+    assert not found, f"RAM addresses stored at {found}"
+
+
+FAULT_CASES = [sp_zero, breakpoint_contained, real_hard_fault_resets, lazy_save_dropped, fpu_shared_stack,
+               fpu_above_stack, fpu_registers_survive, no_pointers_in_shared_memory]
+
+
+def faulted_holder_releases(path):
+    """Inversion demo: L faults while holding the ceiling mutex. H must be able to lock it, and be told."""
+    fw = Firmware(path)
+    fw.boot()
+    current = fw.sym["g_k"] + fw.members["kernel_t"]["current"]
+    fw.put(current, fw.tcb(2))
+    assert fw.svc(10, 2)[0] == 0
+    fw.uc.reg_write(A.UC_ARM_REG_PSP, fw.stack_limits(fw.tcb(2))[1])
+    fw.fault(6)
+    fw.put(current, fw.tcb(0))
+    assert fw.svc(10, 2)[0] == 1, "the mutex of the dead task is not available"
+
+
+def run_cases(path):
+    """Each case on its own image; returns the names of those that fail."""
+    failed = []
+    if "l_task" in Firmware(path).sym:
+        cases = [(faulted_holder_releases, path)]
+    else:
+        cases = [(c, None) for c in FAULT_CASES]
+    for case, arg in cases:
+        try:
+            case(arg or fresh(path))
+            print(f"ok      {case.__name__}")
+        except (AssertionError, Reset) as e:
+            print(f"FAILED  {case.__name__}: {e}")
+            failed.append(case.__name__)
+    return failed
 
 
 def cost(path):
@@ -329,12 +511,15 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("elf")
     ap.add_argument("--expect-vulnerable", action="store_true", help="an image before the fix")
+    ap.add_argument("--cases", action="store_true", help="only the fault and FPU cases")
     ap.add_argument("--cost", action="store_true", help="only count instructions (benchmark, "
                     "inversion and ctxbench images)")
     a = ap.parse_args()
     if a.cost:
         cost(a.elf)
         return 0
+    if a.cases or "l_task" in Firmware(a.elf).sym:
+        return 1 if run_cases(a.elf) else 0
     n = legitimate_switch(a.elf)
     print(f"legitimate switch: context and privilege preserved, {n} instructions")
     control = gain_privilege(a.elf)
@@ -345,9 +530,10 @@ def main():
     assert control is None
     print("stack in shared memory: task stopped, nothing written there, system keeps running")
     print(f"stack pointer limits: {psp_edges(a.elf)} values classified correctly")
-    if "g_inject" in Firmware(a.elf).sym:
-        board_cases(a.elf)
-        print("fault campaign cases 13 to 15 behave as the campaign expects")
+    if run_cases(a.elf):
+        return 1
+    board_cases(a.elf)
+    print("fault campaign cases 13 to 18 behave as the campaign expects")
     return 0
 
 

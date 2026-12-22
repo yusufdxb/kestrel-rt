@@ -37,17 +37,18 @@ static void test_mailbox_seqlock_wrap_and_stress(void)
         uint32_t b;
     } pair_t;
     pair_t backing = {0u, 0u};
-    kmailbox_t mb = {0, sizeof(pair_t), (volatile uint8_t *)&backing, 0, 0};
+    kmb_state_t state = {0};
+    const kmailbox_t mb = {&state, (volatile uint8_t *)&backing, sizeof(pair_t)};
 
     /* Preload seq near 32-bit wrap (0xFFFFFFFA -> 0xFFFFFFFC -> 0xFFFFFFFE -> 0x00000000 -> 2) */
-    atomic_store(&mb.seq, 0xFFFFFFFAu);
+    atomic_store(&state.seq, 0xFFFFFFFAu);
     pair_t out = {0u, 0u};
     uint32_t seq = 0u;
     for (uint32_t i = 1u; i <= 10u; i++) {
         pair_t w = {i, ~i};
         kmb_write(&mb, &w);
         kmb_status_t st = kmb_read(&mb, &out, &seq);
-        if (atomic_load(&mb.seq) == 0u) {
+        if (atomic_load(&state.seq) == 0u) {
             /* At exact 2^32 wrap (after 2^31 writes), seq == 0 signals KMB_EMPTY by design */
             CHECK(st == KMB_EMPTY);
         } else {

@@ -9,8 +9,9 @@ then observe. Three expected outcomes:
             refused every hostile call (trace mark 0xE000 | kind; an accepted call asserts instead).
   reset   : boot_count increments, crash record retrieved after reboot with the expected class,
             reset cause matches (software reset for faults, WDT for watchdog cases).
-Every verdict is computed from target-reported data. Results -> results/fault_campaign.json.
+Every verdict is computed from target-reported data. Results -> results/ (--out).
 """
+import argparse
 import json
 import struct
 import subprocess
@@ -57,6 +58,11 @@ CASES = [
     ("stack_pointer_logger", 15, "logger", "contain", 13, [], 0),
     ("stack_pointer_health", 15, "health", "contain", 13, [], 0),
     ("stack_pointer_critical", 15, "safety", "reset", 13, [], 0),
+    ("sp_zero", 16, "logger", "contain", 2, ["MSTKERR"], 0),
+    ("sp_shared_fpu", 17, "logger", "contain", 13, [], 0),
+    ("sp_top_fpu", 18, "logger", "contain", 13, [], 0),
+    ("breakpoint", 19, "logger", "contain", 14, [], 0),
+    ("fpu_integrity", 20, "logger", "refuse", None, [], 0),
 ]
 
 
@@ -225,7 +231,15 @@ def run_case(lk, syms, case):
 
 
 def main():
-    only = sys.argv[1:]
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    ap.add_argument("cases", nargs="*", help="case names; default all")
+    ap.add_argument("--out", default="fault_campaign.json", help="file name in results/")
+    a = ap.parse_args()
+    only = a.cases
+    out = ROOT / "results" / a.out
+    if subprocess.run(["git", "ls-files", "--error-unmatch", str(out)], cwd=ROOT,
+                      capture_output=True).returncode == 0:
+        sys.exit(f"{out} is a recorded result: choose another --out")
     syms = symbols()
     lk = kl.Link()
     lk.poll(0.5)
@@ -243,7 +257,6 @@ def main():
             lk.send("reset")
             time.sleep(3.0)
             lk.poll(0.5)
-    out = ROOT / "results" / "fault_campaign.json"
     prev = json.loads(out.read_text()) if out.exists() and only else []
     names = {r["name"] for r in results}
     merged = [p for p in prev if p["name"] not in names] + results

@@ -261,6 +261,33 @@ static void test_randomized_contention_stress(void)
     }
 }
 
+/* A holder that faults: its mutexes are released, its raised level is freed, waiters go on, and the
+ * next holder is told once. */
+static void test_faulted_holder(void)
+{
+    reset_kernel();
+    init_task(0u, 6u);
+    init_task(1u, 2u);
+    ktcb_t *hi = &g_k.tcb[0], *lo = &g_k.tcb[1];
+    uint32_t f_hi[8] = {99u}, frame[8] = {0};
+    kmutex_id_t a = ceiling_mutex(6u), same = ceiling_mutex(6u);
+    kmutex_id_t p = create(KMUTEX_PLAIN, 0xFEu);
+    CHECK(k_mutex_lock(lo, frame, p) == KOK);
+    CHECK(k_mutex_lock(hi, f_hi, p) == KOK && hi->state == KS_BLOCKED);
+    CHECK(k_mutex_lock(lo, frame, a) == KOK && lo->level == 13u);
+    k_mutex_abandon(lo);
+    CHECK(lo->level == 4u && lo->ceil_depth == 0u && g_k.level_owner[13] == 0);
+    CHECK((g_k.ready_levels & (1u << 13u)) == 0u);
+    CHECK(owner(a) == 0u && owner(p) == 1u);
+    CHECK(hi->state == KS_READY && f_hi[0] == (uint32_t)KOK_ABANDONED);
+    CHECK(k_mutex_lock(hi, f_hi, same) == KOK && k_mutex_unlock(hi, same) == KOK);
+    CHECK(k_mutex_lock(hi, f_hi, a) == KOK_ABANDONED && k_mutex_unlock(hi, a) == KOK);
+    CHECK(k_mutex_lock(hi, f_hi, a) == KOK && k_mutex_unlock(hi, a) == KOK);
+    CHECK(k_mutex_unlock(hi, p) == KOK && owner(p) == 0u);
+    k_mutex_abandon(lo); /* holds nothing: no effect */
+    CHECK(k_mutex_lock(lo, frame, p) == KOK);
+}
+
 static bool pendsv_taken(void)
 {
     bool p = (host_scb.ICSR & SCB_ICSR_PENDSVSET_Msk) != 0u;
@@ -345,6 +372,7 @@ static void test_randomized_ceiling_stress(void)
 int main(void)
 {
     test_create_and_handles();
+    test_faulted_holder();
     test_unlock_requests_the_switch();
     test_randomized_ceiling_stress();
     test_ipcp_ceiling_elevation_and_nesting();
