@@ -2,9 +2,11 @@
 """Fault-injection campaign on the physical board (docs/TEST_PLAN.md, section F).
 
 For each case: clear the stored crash record, inject at the start of the target task's next job,
-then observe. Two expected outcomes:
+then observe. Three expected outcomes:
   contain : no reset (boot_count unchanged), target task FAULTED, control keeps meeting deadlines,
             crash record present with the expected fault class.
+  refuse  : no reset, no fault, control keeps meeting deadlines, and the task reports that the kernel
+            refused every hostile call (trace mark 0xE000 | kind; an accepted call asserts instead).
   reset   : boot_count increments, crash record retrieved after reboot with the expected class,
             reset cause matches (software reset for faults, WDT for watchdog cases).
 Every verdict is computed from target-reported data. Results -> results/fault_campaign.json.
@@ -46,6 +48,15 @@ CASES = [
     ("assert_critical_reset", 8, "control", "reset", 6, [], 0),
     ("hang_control_watchdog", 9, "control", "reset", 8, [], 0),
     ("hang_sensor_watchdog", 9, "sensor", "reset", 8, [], 0),
+    # misuse of kernel services (docs/HARDENING.md)
+    ("hostile_calls_logger", 13, "logger", "refuse", None, [], 0),
+    ("hostile_calls_health", 13, "health", "refuse", None, [], 0),
+    ("adc_ring_damage_1", 14, "logger", "refuse", None, [], 1),
+    ("adc_ring_damage_2", 14, "logger", "refuse", None, [], 2),
+    ("adc_ring_damage_3", 14, "health", "refuse", None, [], 3),
+    ("stack_pointer_logger", 15, "logger", "contain", 13, [], 0),
+    ("stack_pointer_health", 15, "health", "contain", 13, [], 0),
+    ("stack_pointer_critical", 15, "safety", "reset", 13, [], 0),
 ]
 
 
@@ -92,6 +103,39 @@ def cfsr_bits(v):
     return [n for b, n in CFSR.items() if v >> b & 1]
 
 
+def run_refuse(lk, st0, name, kind, task, arg):
+    marks = []
+
+    def poll(secs):
+        st, end = None, time.time() + secs
+        while time.time() < end:
+            for t, _, p in lk.poll(0.1):
+                if t == 0x04:
+                    marks.extend(data for _, kind_, _, data in kl.parse_trace(p) if kl.TE.get(kind_) == "USER")
+                elif t == 0x02:
+                    st = kl.parse_status(p)
+        return st
+    for _attempt in range(3):  # commands can be lost in the bridge; repeating is harmless here
+        lk.send("inject", bytes([kind, T[task]]) + struct.pack("<H", arg))
+        st1 = poll(2.5)
+        if 0xE000 | kind in marks:
+            break
+    res = {"name": name, "kind": kind, "task": task, "expect": "refuse", "boot_before": st0["boot_count"],
+           "marks": [hex(m) for m in marks]}
+    if st1 is None:
+        return {**res, "verdict": "FAIL", "why": "no status after injection"}
+
+    def by_id(st, i):
+        return next(x for x in st["tasks"] if x["id"] == i)
+    c0, c1 = by_id(st0, 0), by_id(st1, 0)
+    res.update(boot_after=st1["boot_count"], task_state=by_id(st1, T[task])["state"],
+               control_jobs_delta=c1["jobs"] - c0["jobs"], control_misses=c1["misses"] - c0["misses"],
+               faults_delta=st1["faults"] - st0["faults"])
+    ok = (0xE000 | kind) in marks and res["boot_after"] == res["boot_before"] and res["faults_delta"] == 0 \
+        and res["task_state"] != 3 and res["control_misses"] == 0 and res["control_jobs_delta"] > 0
+    return {**res, "verdict": "PASS" if ok else "FAIL"}
+
+
 def run_case(lk, syms, case):
     name, kind, task, expect, ckind, cbits, arg = case
     if not latest_status(lk, 3.0):
@@ -105,6 +149,8 @@ def run_case(lk, syms, case):
     lk.send("clear_crash")
     lk.poll(0.3)
     t_inj = time.time()
+    if expect == "refuse":
+        return run_refuse(lk, st0, name, kind, task, arg)
     lk.send("inject", bytes([kind, T[task]]) + struct.pack("<H", arg))
     if expect == "contain":
         # host->target frames can be lost in the bridge: require the ACK (the board keeps running)

@@ -87,7 +87,8 @@ def encode(case: dict, horizon_us: int) -> str:
     k = s.kernel
     out = [f"{len(s.tasks)} {len(s.mutexes)} {len(s.irqs)} {k.alarm} {k.pendsv} {k.svc} "
            f"{horizon_us} {case['preload']} {case.get('read_step', 0)} {k.latency}"]
-    out += [f"1 {m.ceiling}" for m in s.mutexes]
+    # The kernel derives the ceiling from the users. An unused mutex still needs one.
+    out += [f"1 {sum(1 << int(u[1:]) for u in m.cs) | 1 << m.ceiling}" for m in s.mutexes]
     out += [f"{q.C} {q.T} {off} {q.J} {q.burst} {q.window} {q.window_jitter}" for q, off in zip(s.irqs, case["irq_offsets"])]
     for t, script, off in zip(s.tasks, case["scripts"], case["offsets"]):
         out.append(f"{t.prio} {t.T // US} {t.D // US} {round(off * US)} {len(script)} "

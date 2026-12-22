@@ -28,15 +28,14 @@
 
 ## Trust boundaries
 - Unprivileged tasks can read flash and the GPT320 counter, read/write their own stack and `.app_shared`,
-  nothing else directly (MPU). Pointers passed in system calls are range-checked (`k_user_ptr_ok`), but the check can
-  wrap and the contents of mutexes and of the ADC queue are trusted, so this boundary has gaps: see "Memory
-  protection gaps" in [LIMITATIONS](LIMITATIONS.md).
+  nothing else (MPU). Addresses passed in system calls are range-checked, mutexes are named by id, and the stack
+  pointer is checked at every context switch. The published images lack these checks: [HARDENING](HARDENING.md).
 - The comms task is a privileged system service: it reads kernel rings and drives DMA. A fault in it resets.
 
 ## Channels and full policies
 | Channel | Primitive | Full policy |
 |---|---|---|
-| ADC ISR -> sensor | SPSC (in `.app_shared`) | REJECT + counter; consumer detects the gap by sequence number |
+| ADC ISR -> sensor | ring in `.app_shared`, producer index in kernel memory | REJECT + counter; consumer detects the gap by sequence number |
 | sensor -> control, control -> safety | seqlock mailbox | overwrite (latest value); stale value detected by sequence |
 | UART RX ISR -> comms | SPSC bytes | REJECT + counter; frame CRC detects loss |
 | kernel -> host trace / job records | ring (kernel producers) | drop newest + exact counter |

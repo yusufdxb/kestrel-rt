@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCHED, MUTEX = "kernel/scheduler/sched.c", "kernel/ipc/mutex.c"
 TIME, SUP = "kernel/time/timebase.c", "kernel/watchdog/supervisor.c"
 SINGLE = "single_alarm"  # tools/rta: the experimental build
+LIMIT_S = 120
 RTA = "rta"  # tools/rta: real scheduler against the analysis
 
 MUTATIONS = [
@@ -21,8 +22,17 @@ MUTATIONS = [
     (MUTEX, "2u * m->ceiling + 1u", "2u * m->ceiling", "test_mutex_ipcp"),
     (MUTEX, "if (lvl > t->level) {", "if (0) {", "test_mutex_ipcp"),
     (MUTEX, "if (lvl > t->level) {", "if (0) {", RTA),
-    (MUTEX, "prio > m->ceiling || ", "prio > 99u || ", "test_mutex_ipcp"),
-    (MUTEX, "t->ceil_depth >= 4u ||", "", "test_mutex_ipcp"),
+    (MUTEX, "(m->users & KMUTEX_USER(t->base_level / 2u)) == 0u", "false", "test_mutex_ipcp"),
+    (MUTEX, "id > KESTREL_MAX_MUTEXES || ", "", "test_hostile_task"),
+    (MUTEX, " || g_k.mtx[id - 1u].users == 0u", "", "test_mutex_ipcp"),
+    (MUTEX, " || t->ceil_held[t->ceil_depth - 1u] != id", "", "test_mutex_ipcp"),
+    (MUTEX, "(uint8_t)(31u - __CLZ(users))", "7u", "test_mutex_ipcp"),
+    ("kernel/syscall.c", "size <= end - a", "a + size <= end", "test_hostile_task"),
+    ("kernel/syscall.c", "(a & 3u) == 0u && ", "", "test_hostile_task"),
+    ("drivers/adc/adc.c", "if (head - tail > ADC_QCAP) {", "if (0) {", "test_hostile_task"),
+    ("drivers/adc/adc.c", "s_ring.slot[s_head % ADC_QCAP] = smp;", "s_ring.slot[s_ring.head] = smp;",
+     "test_hostile_task"),
+    (MUTEX, "t->ceil_depth >= KESTREL_MAX_HELD", "false", "test_mutex_ipcp"),
     (MUTEX, "k_set_level(t, back);\n        }\n        k_reschedule();", "k_set_level(t, back);\n        }",
      "test_mutex_ipcp"),
     (MUTEX, "k_set_level(t, back);", "k_set_level(t, t->base_level);", "test_mutex_ipcp"),
@@ -61,19 +71,26 @@ MUTATIONS = [
 
 
 def run(tree: Path, test: str) -> bool:
-    """True if the test passes."""
+    """True if the test passes. A test that does not end has noticed the mutation."""
+    try:
+        return run_once(tree, test)
+    except subprocess.TimeoutExpired:
+        return False
+
+
+def run_once(tree: Path, test: str) -> bool:
     if test == SINGLE:
         cmd = [sys.executable, "-m", "unittest", "tools.rta.test_rta.SingleAlarmBuild"]
-        return subprocess.run(cmd, cwd=tree, capture_output=True).returncode == 0
+        return subprocess.run(cmd, cwd=tree, capture_output=True, timeout=LIMIT_S).returncode == 0
     if test == RTA:
         cmd = [sys.executable, "-m", "unittest", "tools.rta.test_rta.RealScheduler"]
-        return subprocess.run(cmd, cwd=tree, capture_output=True).returncode == 0
+        return subprocess.run(cmd, cwd=tree, capture_output=True, timeout=LIMIT_S).returncode == 0
     # A mutation must be caught by a test, not by a warning that happens to be an error.
     build = subprocess.run(["make", "-s", "-C", "tests", f"build/{test}", "WERROR="], cwd=tree,
                            capture_output=True, text=True)
     if build.returncode:
         raise SystemExit(f"{test}: does not compile, mutation is invalid\n{build.stderr[-800:]}")
-    return subprocess.run([f"build/{test}"], cwd=tree / "tests", capture_output=True).returncode == 0
+    return subprocess.run([f"build/{test}"], cwd=tree / "tests", capture_output=True, timeout=LIMIT_S).returncode == 0
 
 
 def main() -> int:

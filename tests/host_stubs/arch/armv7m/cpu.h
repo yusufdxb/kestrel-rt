@@ -51,6 +51,32 @@ static inline host_gpt_t *host_gpt(void)
 #define SCB                    (&host_scb)
 #define SCB_ICSR_PENDSVSET_Msk (1u << 28)
 
+/* just enough of the ADC path for drivers/adc/adc.c */
+typedef struct {
+    volatile uint16_t ADCSR, ADCER, ADANSA[2], ADDR[16];
+} host_adc_t;
+typedef struct {
+    struct {
+        struct {
+            volatile uint32_t PmnPFS;
+        } PIN[16];
+    } PORT[10];
+} host_pfs_t;
+typedef struct {
+    volatile uint8_t PWPR;
+} host_pmisc_t;
+extern host_adc_t host_adc;
+extern host_pfs_t host_pfs;
+extern host_pmisc_t host_pmisc;
+extern host_gpt_t host_gpt2;
+#define R_ADC0            (&host_adc)
+#define R_PFS             (&host_pfs)
+#define R_PMISC           (&host_pmisc)
+#define R_GPT2            (&host_gpt2)
+#define KESTREL_PRCR_PRC1 2u
+#define ra_prcr_unlock(b) ((void)(b))
+#define ra_prcr_lock()    ((void)0)
+
 #define KPRIO_TIMER  1u
 #define KPRIO_DEVICE 2u
 

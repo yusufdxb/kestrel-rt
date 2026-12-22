@@ -61,7 +61,8 @@ runs confirm it. The default kernel keeps it and the analysis charges it. Cause,
 | Device interrupt rates | derived from driver constants | see `interrupts()` in `tools/rta/model.py` |
 | Device interrupt costs | **assumed, not measured** | instructions in the call chain x 3 cycles |
 
-The result files do not record which image ran. What is known comes from boot counters and uptimes in the files, the
+All measurements come from the release images, not from the hardened kernel on this branch, which has not run on a
+board ([HARDENING](HARDENING.md)). The result files do not record which image ran. What is known comes from boot counters and uptimes in the files, the
 campaign account in [PHASE2_RESULTS.md](PHASE2_RESULTS.md) and the commit history:
 
 - **Phase 1** uses every run at the benchmark's own work per job that was recorded after the last timing change of

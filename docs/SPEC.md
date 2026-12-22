@@ -53,8 +53,8 @@ compiler's freestanding headers and libgcc. The FreeRTOS and Zephyr baselines ar
 9. Safety-critical tasks outrank communications and logging in priority.
 10. Kernel code runs privileged; application tasks run unprivileged unless explicitly marked trusted.
     Kernel data is inaccessible to direct access by unprivileged tasks (enforced by the MPU).
-    **Not fully met:** the kernel trusts objects and pointers that a task controls, so a task can reach kernel
-    data indirectly (docs/LIMITATIONS.md, "Memory protection gaps").
+    Objects and pointers that a task controls are never trusted. **Not met by the published images**; met on this
+    branch, tested in software only (docs/HARDENING.md).
 
 ## 4. Initial example workload (synthetic)
 

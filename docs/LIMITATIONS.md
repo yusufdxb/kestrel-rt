@@ -8,7 +8,8 @@
 - Single core; the IPC primitives rely on it (the priority-ceiling mutex in particular).
 
 ## Memory protection gaps
-Found by source review after the board runs. They are in every published image, and the 17 fault cases do not cover
+**In the published images.** The kernel on this branch closes all five, tested in software only
+([HARDENING](HARDENING.md)). Found by source review after the board runs; the 17 recorded fault cases do not cover
 them: those test direct access to protected memory, not misuse of kernel services. None has been exercised on the
 board. An unprivileged task, whether hostile or with a wild write into `.app_shared`, can:
 
@@ -26,7 +27,7 @@ board. An unprivileged task, whether hostile or with a wild write into `.app_sha
    per second with kernel privilege, so changing it lets a task write to kernel memory.
 5. **Gain kernel privilege with the help of a second task.** The context switch does not check the task's stack
    pointer. If a task moves it into `.app_shared`, its saved context, including the privilege bit, is stored where
-   another task can change it.
+   another task can change it. Demonstrated on the release image in an emulator.
 
 What still holds: direct reads and writes of kernel memory by a task are blocked by the MPU (17 of 17 fault cases).
 
