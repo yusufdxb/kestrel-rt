@@ -22,4 +22,6 @@ adc_status_t adc_init(void);
 /* Task context (unprivileged OK): drain the queue, return the newest sample. */
 bool adc_take_latest(adc_sample_t *out);
 uint32_t adc_isr_count(void);
+/* Fault campaign: the memory shared between the interrupt and the sensor task. */
+volatile uint32_t *adc_shared_ring(uint32_t *words);
 #endif

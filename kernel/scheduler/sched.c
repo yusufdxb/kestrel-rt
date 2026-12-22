@@ -17,6 +17,7 @@
 #include "trace/trace.h"
 
 kernel_t g_k;
+kpsp_window_t k_psp_window;
 volatile uint32_t g_kprof[8];     /* diagnostic stage stamps of the last timer ISR */
 volatile uint32_t g_kprof_max[8]; /* stage stamps of the slowest timer ISR so far */
 /* Control-release path profile (KESTREL_PROFILE): sums of stage times relative to the ideal
@@ -437,6 +438,7 @@ uint32_t *kestrel_sched_switch(uint32_t *old_sp)
 #endif
     }
     kmpu_switch(next);
+    k_psp_window = next->psp_window;
     if (next->id == 0u && next->job_active) {
         kpin_set(KPIN_CONTROL);
     }

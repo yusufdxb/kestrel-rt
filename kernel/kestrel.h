@@ -104,19 +104,25 @@ uint32_t kestrel_flags_wait(kflags_t *f, uint32_t mask, uint32_t mode, uint32_t 
 void kestrel_flags_set(kflags_t *f, uint32_t bits);     /* tasks */
 void kestrel_flags_set_isr(kflags_t *f, uint32_t bits); /* ISRs (privileged) */
 
-/* Mutex. Protocol chosen per object:
- *   KMUTEX_PLAIN   : blocking, FIFO-by-priority handoff, NO inversion control (demonstrator only)
- *   KMUTEX_CEILING : immediate priority ceiling protocol; ceiling = highest user priority */
-typedef struct {
-    uint8_t protocol;
-    uint8_t ceiling;        /* KMUTEX_CEILING: max priority of any task that locks it */
-    volatile uint8_t owner; /* task id + 1; 0 = free */
-    uint8_t reserved;
-    uint32_t contentions;
-} kmutex_t;
-#define KMUTEX_PLAIN   0u
-#define KMUTEX_CEILING 1u
-kstatus_t kestrel_mutex_lock(kmutex_t *m);
-kstatus_t kestrel_mutex_unlock(kmutex_t *m);
+/* Mutex. The object lives in kernel memory; tasks hold only a small handle. A handle is not a
+ * secret: the kernel checks on every call that it exists and that the caller is a declared user.
+ *   KMUTEX_PLAIN   : blocking, priority-ordered handoff, NO inversion control (demonstrator only)
+ *   KMUTEX_CEILING : immediate priority ceiling protocol; the kernel computes the ceiling as the
+ *                    highest declared user priority, so it cannot be set too high or too low.
+ * A task may hold up to KESTREL_MAX_HELD ceiling mutexes and must release them in reverse order. */
+#define KESTREL_MAX_MUTEXES 8u
+#define KESTREL_MAX_HELD    4u
+#define KMUTEX_PLAIN        0u
+#define KMUTEX_CEILING      1u
+#define KMUTEX_USER(prio)   (1u << (prio))
+typedef uint32_t kmutex_id_t; /* 0 = none */
+/* Boot time only. `users` is a set of KMUTEX_USER(priority). Returns 0 if a parameter is invalid,
+ * the table is full, or the scheduler has started. */
+kmutex_id_t kestrel_mutex_create(uint32_t protocol, uint32_t users);
+/* KE_INVAL: no such mutex. KE_PERM: caller is not a declared user, or does not hold it.
+ * KE_STATE: already held by the caller, nested too deep, or not released in reverse order. */
+kstatus_t kestrel_mutex_lock(kmutex_id_t m);
+kstatus_t kestrel_mutex_unlock(kmutex_id_t m);
+uint32_t kestrel_mutex_contentions(kmutex_id_t m); /* privileged callers */
 
 #endif

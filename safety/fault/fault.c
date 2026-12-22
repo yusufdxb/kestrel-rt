@@ -30,6 +30,32 @@ uint32_t kfault_last_capture_total(void)
 }
 static uint64_t s_scratch_psp[32] __attribute__((aligned(8)));
 
+/* Somewhere harmless for PendSV to save the context of a task that is not going to run again. */
+static uint32_t *park_context(void)
+{
+    uint32_t *top = (uint32_t *)&s_scratch_psp[32];
+    k_psp_window.lo = (uint32_t)(uintptr_t)top;
+    k_psp_window.span = 0u;
+    return top;
+}
+
+/* PendSV found the PSP outside the stack of the running task. Nothing has been written through it.
+ * The task cannot be resumed: park it, or reset if it is critical or privileged. */
+uint32_t *k_psp_violation(uint32_t *psp)
+{
+    static const uint32_t no_frame[8];
+    kcrit_t s = kcrit_enter();
+    ktcb_t *t = g_k.current;
+    FPU->FPCCR &= ~FPU_FPCCR_LSPACT_Msk; /* a pending lazy FP save would also use that stack */
+    t->sp = 0;
+    kfault_record_software(t, no_frame, KFAULT_STACK_POINTER, (uint32_t)(uintptr_t)psp);
+    t->faults++;
+    k_task_fault(t, KFAULT_STACK_POINTER);
+    uint32_t *scratch = park_context();
+    kcrit_exit(s);
+    return scratch;
+}
+
 void kfault_init(void)
 {
     /* Separate handlers for MemManage/BusFault/UsageFault (instead of escalating to HardFault);
@@ -152,7 +178,7 @@ void kfault_dispatch(uint32_t *frame, uint32_t exc_return, uint32_t ipsr, uint32
     kcrit_t s = kcrit_enter();
     t->faults++;
     k_task_fault(t, r.kind); /* emits TE_FAULT */
-    __set_PSP((uint32_t)(uintptr_t)&s_scratch_psp[32]);
+    __set_PSP((uint32_t)(uintptr_t)park_context());
     SCB->ICSR = SCB_ICSR_PENDSVSET_Msk;
     kcrit_exit(s);
     MPU->CTRL = mpu_ctrl;

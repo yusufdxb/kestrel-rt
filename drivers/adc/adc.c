@@ -2,8 +2,9 @@
 
 #include "arch/armv7m/cpu.h"
 #include "drivers/icu/icu.h"
-#include "kernel/ipc/spsc.h"
 #include "kernel/kestrel.h"
+
+#include <stdatomic.h>
 
 #define MSTPD16_ADC0 (1u << 16)
 #define MSTPD6_GPT16 (1u << 6)
@@ -13,12 +14,20 @@
 #define EVT_GPT2_OVF 109u
 
 #define ADC_QCAP 16u
-KESTREL_SHARED static adc_sample_t s_q_storage[ADC_QCAP];
-KESTREL_SHARED static kq_spsc_t s_q = {
-    0, 0, ADC_QCAP - 1u, sizeof(adc_sample_t), (uint8_t *)s_q_storage, 0, 0};
+/* Samples for the (unprivileged) sensor task. The task can write all of this, so the interrupt
+ * takes from it only `tail`, as a number: where to store follows from s_head, which only the kernel
+ * can write. A corrupted ring can lose samples but cannot redirect the interrupt's writes. */
+typedef struct {
+    _Atomic uint32_t head; /* copy of s_head for the consumer */
+    _Atomic uint32_t tail; /* consumer-owned */
+    adc_sample_t slot[ADC_QCAP];
+} adc_ring_t;
+_Static_assert((ADC_QCAP & (ADC_QCAP - 1u)) == 0u, "capacity must be a power of two");
+KESTREL_SHARED static adc_ring_t s_ring;
 KESTREL_SHARED static uint32_t s_last_seq;
 KESTREL_SHARED static uint32_t s_gaps;
 
+static uint32_t s_head; /* next slot, free running */
 static uint32_t s_seq;
 static uint32_t s_isr;
 
@@ -31,7 +40,12 @@ static void scan_end_isr(void)
 {
     adc_sample_t smp = {(uint16_t)R_ADC0->ADDR[ADC_CH], 0u, ++s_seq, 0u};
     s_isr++;
-    (void)kq_spsc_push(&s_q, &smp);
+    if (s_head - atomic_load_explicit(&s_ring.tail, memory_order_acquire) < ADC_QCAP) {
+        s_ring.slot[s_head % ADC_QCAP] = smp;
+        s_head++;
+    } /* else full: the consumer sees the gap in the sequence numbers */
+    /* Published even when full, so that a damaged copy is repaired. */
+    atomic_store_explicit(&s_ring.head, s_head, memory_order_release);
 }
 
 adc_status_t adc_init(void)
@@ -66,9 +80,15 @@ adc_status_t adc_init(void)
 
 bool adc_take_latest(adc_sample_t *out)
 {
-    adc_sample_t s;
     bool any = false;
-    while (kq_spsc_pop(&s_q, &s)) {
+    uint32_t tail = atomic_load_explicit(&s_ring.tail, memory_order_relaxed);
+    uint32_t head = atomic_load_explicit(&s_ring.head, memory_order_acquire);
+    if (head - tail > ADC_QCAP) {
+        tail =
+            head - ADC_QCAP; /* indices damaged by another task: bounded work, then in step again */
+    }
+    for (; tail != head; tail++) {
+        adc_sample_t s = s_ring.slot[tail % ADC_QCAP];
         if (s_last_seq != 0u && s.seq != s_last_seq + 1u) {
             s_gaps += s.seq - s_last_seq - 1u;
         }
@@ -76,6 +96,7 @@ bool adc_take_latest(adc_sample_t *out)
         *out = s;
         any = true;
     }
+    atomic_store_explicit(&s_ring.tail, tail, memory_order_release);
     out->gaps = s_gaps;
     return any;
 }
@@ -83,4 +104,10 @@ bool adc_take_latest(adc_sample_t *out)
 uint32_t adc_isr_count(void)
 {
     return s_isr;
+}
+
+volatile uint32_t *adc_shared_ring(uint32_t *words)
+{
+    *words = sizeof(s_ring) / sizeof(uint32_t);
+    return (volatile uint32_t *)&s_ring;
 }

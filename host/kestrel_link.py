@@ -31,7 +31,8 @@ TE = {1: "RELEASE", 2: "START", 3: "END", 4: "SWITCH", 5: "ISR_ENTER", 6: "ISR_E
       7: "DEADLINE_MISS", 8: "OVERRUN", 9: "QUEUE_OVERFLOW", 10: "WD_WARNING", 11: "FAULT",
       12: "RESET_REASON", 13: "BLOCK", 14: "WAKE", 15: "MUTEX", 16: "USER", 17: "DEGRADED", 18: "CMD"}
 FAULT = {1: "HardFault", 2: "MemManage", 3: "BusFault", 4: "UsageFault", 5: "NMI", 6: "Assert",
-         7: "TaskExit", 8: "WatchdogStall", 9: "WdtNmi", 11: "StackCanary", 12: "Kernel"}
+         7: "TaskExit", 8: "WatchdogStall", 9: "WdtNmi", 11: "StackCanary", 12: "Kernel",
+         13: "StackPointer"}
 RST = {0x1: "power-on", 0x2: "WDT", 0x4: "IWDT", 0x8: "software", 0x10: "LVD", 0x20: "SP-error",
        0x40: "RAM-error", 0x80: "bus-error", 0x100: "warm", 0x200: "pin/unknown"}
 TICK_HZ = 48_000_000

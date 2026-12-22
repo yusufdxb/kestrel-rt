@@ -18,6 +18,11 @@ enum inject_kind {
     INJ_EXEC_RAM = 10, /* jump into SRAM: XN must stop it */
     INJ_RETURN = 11,   /* task entry returns */
     INJ_SPIN_MS = 12,  /* busy-wait arg ms inside one job (overload one job) */
+    /* misuse of kernel services; an accepted hostile call asserts, a refused one leaves a trace
+       mark */
+    INJ_HOSTILE_CALLS = 13, /* forged mutexes, bad mutex ids, addresses outside the task's memory */
+    INJ_ADC_DAMAGE = 14,    /* overwrite the ring that the ADC interrupt writes to (arg = seed) */
+    INJ_STACK_POINTER = 15, /* move SP into shared memory and wait for a context switch */
 };
 
 typedef struct {

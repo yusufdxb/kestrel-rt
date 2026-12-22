@@ -125,6 +125,8 @@ void kestrel_start(void)
     s_boot_tcb.id = 0xFFu;
     s_boot_tcb.state = KS_UNUSED;
     g_k.current = &s_boot_tcb;
+    k_psp_window.lo = (uint32_t)(uintptr_t)s_boot_stack;
+    k_psp_window.span = sizeof(s_boot_stack);
     k_supervisor_init();
     kmpu_init();
     kpin_init();

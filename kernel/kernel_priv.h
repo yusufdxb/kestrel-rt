@@ -13,6 +13,14 @@
 #define KNUM_LEVELS 32u /* level = 2*prio (+1 while holding a ceiling mutex) */
 #define KNO_TIME    UINT64_MAX
 
+/* PendSV stores the context below the task's PSP with kernel privilege, so the PSP, which the task
+ * controls, must first be shown to lie in the task's own stack: PSP - lo <= span. */
+typedef struct {
+    uint32_t lo;
+    uint32_t span;
+} kpsp_window_t;
+#define KSWITCH_FRAME_MAX 104u /* R4-R11, CONTROL, EXC_RETURN, S16-S31 */
+
 typedef enum {
     KS_UNUSED = 0,
     KS_READY, /* includes the running task */
@@ -28,6 +36,15 @@ typedef enum {
     KW_MUTEX,
 } kwait_t;
 
+/* Mutex state. Only the kernel can write it: tasks name a mutex by its index + 1. */
+typedef struct {
+    uint8_t users; /* bit p set: the task with priority p may use it; 0 = slot free */
+    uint8_t protocol;
+    uint8_t ceiling;
+    uint8_t owner; /* task id + 1; 0 = not held */
+    uint32_t contentions;
+} kmtx_t;
+
 typedef struct ktcb {
     uint32_t *sp; /* saved PSP; MUST stay the first member (context_switch.S) */
     const kestrel_task_cfg_t *cfg;
@@ -38,7 +55,8 @@ typedef struct ktcb {
     uint8_t wait;
     uint8_t wait_mode;
     uint8_t ceil_depth;
-    uint8_t ceil_saved[4];
+    uint8_t ceil_saved[KESTREL_MAX_HELD];
+    uint8_t ceil_held[KESTREL_MAX_HELD]; /* mutex ids, innermost last */
     bool privileged;
     bool critical;
     bool job_active;
@@ -77,6 +95,7 @@ typedef struct ktcb {
     uint32_t canary_hits;
     uint32_t mpu_rbar4, mpu_rasr4, mpu_rbar5, mpu_rasr5; /* precomputed by kmpu_prepare() */
     const volatile uint32_t *canary;                     /* &stack_base[KSTACK_CANARY_WORD] */
+    kpsp_window_t psp_window; /* PSP values from which the context may be saved */
 } ktcb_t;
 
 typedef struct {
@@ -100,6 +119,7 @@ typedef struct {
     uint32_t max_alarm_cycles; /* kernel timer ISR body */
     uint32_t max_sched_cycles; /* PendSV C part (selection + MPU switch) */
     uint32_t last_sched_cycles;
+    kmtx_t mtx[KESTREL_MAX_MUTEXES];
     uint32_t degraded; /* bits: noncritical tasks that missed their health window */
 } kernel_t;
 
@@ -109,6 +129,8 @@ extern kernel_t g_k;
 extern volatile uint32_t k_pendsv_entry;
 extern volatile uint32_t k_pendsv_exit;
 uint32_t *kestrel_sched_switch(uint32_t *old_sp);
+extern kpsp_window_t k_psp_window; /* of the running task */
+uint32_t *k_psp_violation(uint32_t *psp);
 void k_start_first(uint32_t *boot_psp_top) __attribute__((noreturn));
 
 /* scheduler (callers hold kcrit) */
@@ -144,6 +166,10 @@ void kmpu_switch(const ktcb_t *t);
 void kmpu_prepare(ktcb_t *t); /* compute the task's region 4/5 words once, at creation */
 bool kmpu_enabled(void);
 void kmpu_set_enabled(bool on); /* experiments only */
+
+/* mutexes (kernel/ipc/mutex.c), called with the id a task passed */
+int32_t k_mutex_lock(ktcb_t *t, uint32_t *frame, kmutex_id_t id);
+int32_t k_mutex_unlock(ktcb_t *t, kmutex_id_t id);
 
 /* pointer validation for system calls from unprivileged tasks */
 bool k_user_ptr_ok(const ktcb_t *caller, const void *p, uint32_t size);
