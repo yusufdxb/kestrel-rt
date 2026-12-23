@@ -98,3 +98,31 @@ regression test. Examples:
 - **The G6 gate failed** in the first campaign: the link job took 507 us against the 400 us limit.
 - The link **desynchronized permanently** after 15 s of ESP silence.
 - One run was lost to a power loss, and two soak attempts ended early.
+
+## Runs on the physical board
+
+| Run | Size | Result |
+|---|---|---|
+| First soak | 10,429,500 control periods, 2.9 h | 0 deadline misses, no reset |
+| Second soak | 10,003,440 control periods, 11 forced ESP32-S3 crashes | 0 misses by critical tasks, 0 controller resets |
+| Fault campaign, final firmware | 17 injected faults: memory, bus, usage, asserts, hangs | 17 of 17 cases pass |
+| Malformed frames from the ESP32-S3 | 15,000 in 7 classes | 0 accepted |
+
+Critical tasks are control, safety and sensor. Failures found on the way are in [docs/RESULTS.md](RESULTS.md).
+
+## Timing, and where FreeRTOS is faster
+
+Delay from the ideal release of the 1 ms control task to its first instruction, same workload and board, 30 s runs:
+
+| System | p50 (us) | p99 (us) | max (us) |
+|---|---|---|---|
+| FreeRTOS 11.1.0 | **15.9** | **18.7** | **22.3** |
+| Kestrel-RT | 24.6 | 44.9 | 49.0 |
+| Zephyr 4.2.0 | 32.7 | 44.6 | 54.7 |
+| Superloop, no RTOS | 32.0 | 54.7 | 62.1 |
+
+FreeRTOS starts tasks faster and more evenly, and its kernel is smaller (2,832 against 12,291 bytes of flash). Where Kestrel's extra 8.7 us at p50 goes has not been isolated. Memory protection is not the reason: it costs about 0.3 us per pair of context switches. The likeliest cause is the bookkeeping in Kestrel's timer interrupt. The Zephyr build set no optimization level, and Zephyr's default optimizes for size, while the other three used `-O2`, so its row does not support a ranking.
+
+Under 7x overload, FreeRTOS with its default periodic pattern (`vTaskDelayUntil`, which releases late jobs back to back) missed every control job and starved the other tasks. Kestrel skips late releases, so control ran at half rate and the others kept their deadlines. A FreeRTOS application can also skip releases by using `xTaskDelayUntil`; that was not tested.
+
+Linking the ESP32-S3 adds a fixed 3.3 us to Kestrel's p99 (44.54 to 47.88 us). The cause is not isolated.

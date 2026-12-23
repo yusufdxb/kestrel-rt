@@ -84,3 +84,30 @@ Kestrel-RT is MIT-licensed ([LICENSE](../LICENSE)). The vendored CMSIS headers k
 ([LICENSES/Apache-2.0.txt](../LICENSES/Apache-2.0.txt)). Arduino's upstream bridge sketch has no license, so
 it is not redistributed: the ESP32-S3 fork is rebuilt from your own upstream checkout.
 See [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) and [docs/LICENSING.md](LICENSING.md).
+
+## Quick start and the parts in brief
+
+Without a board (needs only a C compiler and make; host tests of the kernel under sanitizers):
+
+```bash
+make host-test
+```
+
+With a UNO R4 WiFi on USB:
+
+```bash
+make APP=benchmark                      # build the benchmark image
+make flash APP=benchmark                # flash through the board's own bootloader
+python3 host/experiment.py run --secs 30   # per-task latency and CPU share -> results/run.json
+scripts/demo.sh                         # 1 to 2 minute live demo on the board
+```
+
+The board steps also need the Arm GNU toolchain and Python 3 (packages in docs/DEVELOPMENT.md). Full build, soak, fault campaign and second-processor steps are in [docs/DEVELOPMENT.md](DEVELOPMENT.md); the demo is described in [docs/DEMO.md](DEMO.md).
+
+![Split-criticality overview](figures/split_overview.svg)
+
+- A tickless fixed-priority preemptive scheduler with FPU-aware context switching, bounded queues and a priority-ceiling mutex. Nothing is allocated at run time.
+- Six tasks: control (1 ms), safety (2 ms) and sensor (2 ms) are critical and must check in with the watchdog; health and logger run unprivileged behind the MPU.
+- The ESP32-S3 handles Wi-Fi and telemetry. It reaches the controller only through a DMA ring and one task with a fixed time budget that validates every frame.
+
+Details: [docs/ARCHITECTURE.md](ARCHITECTURE.md) and the [second-processor architecture](PHASE2_ARCHITECTURE.md).

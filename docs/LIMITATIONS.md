@@ -114,3 +114,14 @@ DTC.
   network (fault-injection commands are a test feature and would be compiled out in a product).
 - One board, one ESP firmware base (Arduino bridge 0.5.2 / arduino-esp32 2.0.9); Wi-Fi throughput numbers
   are from a single SoftAP client at an unmeasured distance.
+
+## Summary, formerly on the front page
+
+Not proven: one board was tested, the control workload is synthetic (no motor was driven), all times come from the board's own counters, and there is no worst-case guarantee. Memory protection does not hold against a task that misuses system calls or shared kernel objects: such a task can corrupt kernel memory and starve or reset the controller ([details](LIMITATIONS.md#memory-protection-gaps)).
+
+- One physical UNO R4 WiFi; no external instrument has checked the times yet ([protocol](EXTERNAL_TIMING_VALIDATION.md)).
+- Not certified (RTOS, MISRA, SIL) and not formally verified.
+- The ESP32-S3 keeps physical RESET, boot-mode and debug control over the RA4M1, so the split is fault isolation, not a security boundary.
+- The memory protection has known gaps, found in review after the board runs and not covered by the 17 fault cases ([details](LIMITATIONS.md#memory-protection-gaps)).
+- A hung critical task is caught by a watchdog reset after about 0.35 s, and no safe output state is defined.
+- Everything known to be weak is in [docs/LIMITATIONS.md](LIMITATIONS.md).
