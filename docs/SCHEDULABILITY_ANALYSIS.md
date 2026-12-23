@@ -233,3 +233,7 @@ One board. No WCET. Interrupt costs unmeasured. Masked sections in drivers and t
 the largest interrupt latency observed. Host commands that run diagnostics with interrupts masked (0x30, 0x31)
 and fault injection are outside the model. `host/sched_analysis.py`, used for the published sweep, charges timer
 interrupts only to the task released and is superseded by this tool for analysis.
+
+## Conditional, not a guarantee (summary)
+
+This part is theory, not measurement. A response-time analysis of the task sets says that the deadlines hold **if** no job runs longer than 1.25 times the longest execution observed on one board, kernel overheads stay within 1.25 times theirs, and the interrupt costs, which are estimates, are right. No worst-case execution time is known, so it guarantees nothing. With the ESP32-S3 linked the margin is thin, and the result does not cover bursts of UART receive errors. Details: [docs/SCHEDULABILITY_ANALYSIS.md](SCHEDULABILITY_ANALYSIS.md).
